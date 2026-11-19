@@ -1,0 +1,182 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.ruff_cache/
+
+# Environment variables
+.env
+
+# Data directories (managed externally)
+data/others/
+data/output/
+
+# Weights (managed externally)
+scripts/weights/
+
+# Output files
+*.log
+*.tmp
+
+# IDE specific
+.vscode/
+.idea/
+# ---- knowledge のルートの .gitignore から引き継いだ除外 (2026-11-20 の分割時) ----
+# Add below lines to exclude OS settings and caches
+.trash/
+.DS_Store
+.exe
+# Virtual environments
+env/
+venv/
+.venv/
+ENV/
+# Secrets / config
+.env
+.env.*
+secrets.json
+credentials.json
+*.pem
+*.key
+credential/
+*_token.json
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+# Testing and coverage
+.pytest_cache/
+.mypy_cache/
+htmlcov/
+coverage.xml
+# Logs and temporary files
+*.log
+*.tmp
+*.cache
+# Data and output directories (if not explicitly tracked)
+datasets/
+models/
+weights/
+# Build artifacts
+dist/
+build/
+*.egg-info/
+pip-wheel-metadata/
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+# Jupyter Notebook
+.ipynb_checkpoints/
+# Common data/model files
+*.onnx
+*.pb
+*.zip
+*.tsv
+*.h5
+*.pth
+*.pt
+*.ckpt
+*.npz
+*.parquet
+~$*.pptx
+# RAG Vector Database (大きなベクトルDBファイルはGit管理外)
+rag_data/
+# Downloads
+# Add below lines to exclude OS settings and caches
+.trash/
+.DS_Store
+.exe
+# Virtual environments
+env/
+venv/
+.venv/
+ENV/
+# Secrets / config
+.env
+.env.*
+secrets.json
+credentials.json
+*.pem
+*.key
+credential/
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+# Testing and coverage
+.pytest_cache/
+.mypy_cache/
+htmlcov/
+coverage.xml
+# Logs and temporary files
+*.log
+*.tmp
+*.cache
+# Data and output directories (if not explicitly tracked)
+datasets/
+models/
+weights/
+# Build artifacts
+dist/
+build/
+*.egg-info/
+pip-wheel-metadata/
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+# Jupyter Notebook
+.ipynb_checkpoints/
+# Common data/model files
+*.onnx
+*.pb
+*.zip
+*.tsv
+*.h5
+*.pth
+*.pt
+*.ckpt
+*.npz
+*.parquet
+~$*.pptx
+# RAG Vector Database (大きなベクトルDBファイルはGit管理外)
+rag_data/
+# Downloads
+Downloads
+# Docker
+.aider*
+.playwright-mcp*
+hf_cache*
+# Independent Repositories / Projects
+# Node.js
+node_modules/
+package-lock.json
+# MCP memory (runtime state, not source)
+my-plugin/mcp/memory.json
+# markmap (<leader>mm) の一時ラッパーが誤ってボールト内に残るのを防止する保険
+*.markmap_dark.md
+# Kindle sync browser profile (Amazon session cookies - NEVER commit)
+# 一時作業フォルダ (動画確認用・Git管理外)
+tmp/
+# CRONOS 3D姿勢推定用 WSL venv (GPU)
+.venv-cronos/
+# ルミナイ採用: 候補者の個人情報を含む作業ファイル (lluminai-scout スキル)
+# screen-manual-recorder の録画セッション（動画・フレームは容量が大きいため除外します）
+# cronos: 深層特徴量・図などの作業データ (README で git 管理外と定めている)
+# Kindle 撮影のページ画像 (PDF は .gitattributes で Git LFS 管理)
+books/**/*.png
+# Claude Code のマシン固有設定と入れ子の worktree (SessionEnd hook の git add -A で拾わないため)
+.claude/settings.local.json
+.claude/worktrees/
+# Tiny-model generated artifacts (deterministic builders; published to the Hub)
+# Okinawa v3 generated artifacts (deterministic builders; published to the Hub)
+# 秘密を含む設定 (実体は .env から生成・各 PC で取得)
+my-plugin/mcp.json
+my-plugin/mcp/mcp.json
+my-plugin/mcp/.gdrive-server-credentials.json
+my-plugin/mcp/gcp-oauth.keys.json
+my-plugin/mcp/mcp-server-*.json
+/data/others/
+/scratch/hf_temp/

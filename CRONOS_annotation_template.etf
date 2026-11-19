@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2026-10-25T14:55:25+09:00"
+    FORMAT="3.0" VERSION="3.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.mpi.nl/tools/elan/EAFv3.0.xsd">
+    <HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/>
+    <TIME_ORDER/>
+    <TIER LINGUISTIC_TYPE_REF="DogGazeCV" TIER_ID="DOG_GAZE"/>
+    <TIER LINGUISTIC_TYPE_REF="DogBodyContactCV" TIER_ID="DOG_BODY_CONTACT"/>
+    <TIER LINGUISTIC_TYPE_REF="FoodSearchInitiation" TIER_ID="FOOD_SEARCH_INITIATION"/>
+    <TIER LINGUISTIC_TYPE_REF="DogVocalizationCV" TIER_ID="DOG_VOCALIZATION"/>
+    <TIER LINGUISTIC_TYPE_REF="HumanVocalizationCV" TIER_ID="HUMAN_VOCALIZATION"/>
+    <TIER LINGUISTIC_TYPE_REF="HumanDogInteractionCV" TIER_ID="HUMAN_DOG_INTERACTION"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="DogGazeCV"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="DogGazeCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="DogBodyContactCV"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="DogBodyContactCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="FoodSearchInitiation"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="FoodSearchInitiation" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="DogVocalizationCV"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="DogVocalizationCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="HumanGazeCV"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="HumanGazeCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="HumanVocalizationCV"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="HumanVocalizationCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="HumanDogInteractionCV"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="HumanDogInteractionCV" TIME_ALIGNABLE="true"/>
+    <LANGUAGE LANG_DEF="http://cdb.iso.org/lg/CDB-00130975-001"
+        LANG_ID="und" LANG_LABEL="undetermined (und)"/>
+    <CONSTRAINT
+        DESCRIPTION="Time subdivision of parent annotation's time interval, no time gaps allowed within this interval" STEREOTYPE="Time_Subdivision"/>
+    <CONSTRAINT
+        DESCRIPTION="Symbolic subdivision of a parent annotation. Annotations refering to the same parent are ordered" STEREOTYPE="Symbolic_Subdivision"/>
+    <CONSTRAINT DESCRIPTION="1-1 association with a parent annotation" STEREOTYPE="Symbolic_Association"/>
+    <CONSTRAINT
+        DESCRIPTION="Time alignable annotations within the parent annotation's time interval, gaps are allowed" STEREOTYPE="Included_In"/>
+    <CONTROLLED_VOCABULARY CV_ID="DogGazeCV">
+        <DESCRIPTION LANG_REF="und">視線の対象</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_bd607b92-f27c-4329-b4df-edd31634c059">
+            <CVE_VALUE DESCRIPTION="参加者を見る" LANG_REF="und">LOOKING_AT_PARTICIPANT</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_f6828a95-6132-485d-9092-627a4cad764f">
+            <CVE_VALUE DESCRIPTION="V字の端を見る" LANG_REF="und">LOOKING_AT_V_END</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_3d7b227c-6d89-4a33-b5ff-64933081d135">
+            <CVE_VALUE DESCRIPTION="犬が餌を持っている参加者を見ている" LANG_REF="und">LOOKING_AT_PARTICIPANT_WITH_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="DogBodyContactCV">
+        <DESCRIPTION LANG_REF="und">身体の接触状態</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_b1ca14f1-5bdc-4686-98ed-dee380c7de1e">
+            <CVE_VALUE DESCRIPTION="鼻を地面につけている" LANG_REF="und">NOSE_TO_GROUND</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="FoodSearchInitiation">
+        <DESCRIPTION LANG_REF="und">餌を探し始める</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_ef3fdb76-fb4f-4efd-806f-d7400532c6b1">
+            <CVE_VALUE DESCRIPTION="参加者が餌を置いてから座り，犬がブリーダーから解放される" LANG_REF="und">FOOD_SEARCH_INITIATION</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="DogVocalizationCV">
+        <DESCRIPTION LANG_REF="und">発声</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_20a6b752-3a55-45cb-8549-640a6b05d058">
+            <CVE_VALUE DESCRIPTION="鳴いている" LANG_REF="und">VOCALIZING</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="HumanGazeCV">
+        <DESCRIPTION LANG_REF="und">視線の対象</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_c8fd4229-2d00-4969-8613-036fde472dd2">
+            <CVE_VALUE DESCRIPTION="犬を見る" LANG_REF="und">LOOKING_AT_DOG</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_d66f4b72-ec14-472d-8944-3c5876ff0e22">
+            <CVE_VALUE DESCRIPTION="餌を見る" LANG_REF="und">LOOKING_AT_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="HumanVocalizationCV">
+        <DESCRIPTION LANG_REF="und">発声</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_0c4caa80-1269-4be9-8eb8-88945c043329">
+            <CVE_VALUE DESCRIPTION="犬に話しかける" LANG_REF="und">SPEAKING_TO_DOG</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_f5e32c2f-401a-455b-a521-2d0c800fe9c7">
+            <CVE_VALUE DESCRIPTION="犬以外に話す" LANG_REF="und">SPEAKING_OTHER</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_0f0fcee8-952f-4619-9a44-8a3e7fa9462e">
+            <CVE_VALUE DESCRIPTION="笑う" LANG_REF="und">LAUGHING</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="HumanDogInteractionCV">
+        <DESCRIPTION LANG_REF="und">インタラクション</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_72fa22fa-a92a-40c6-8a4c-6705975f9fb8">
+            <CVE_VALUE DESCRIPTION="犬に餌を見せる" LANG_REF="und">PRESENTING_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_af0ddb5d-7f40-469f-99d0-ca86f998bf9d">
+            <CVE_VALUE DESCRIPTION="餌を指さす" LANG_REF="und">POINTING_TO_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+</ANNOTATION_DOCUMENT>

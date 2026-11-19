@@ -1,0 +1,39 @@
+# Cronos Project - Dependencies
+# Multi-modal feature extraction and ML for dog-human interaction experiments
+
+# Core data & serialization
+numpy
+pandas
+polars
+
+# Audio processing
+librosa
+soundfile
+pydub
+
+# Video & image processing
+opencv-python
+moviepy
+pyav
+
+# 3D pose estimation
+mediapipe
+
+# Computer vision
+albumentations
+
+# ML & DL
+scikit-learn
+torch
+torchvision
+
+# Deep learning models
+sentence-transformers
+
+# Experiment tracking
+mlflow
+tensorboard
+
+# Utilities
+tqdm
+pyyaml

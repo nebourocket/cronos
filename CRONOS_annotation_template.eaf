@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2026-10-25T14:58:38+09:00"
+    FORMAT="3.0" VERSION="3.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.mpi.nl/tools/elan/EAFv3.0.xsd">
+    <HEADER MEDIA_FILE="" TIME_UNITS="milliseconds">
+        <MEDIA_DESCRIPTOR
+            MEDIA_URL="audio.wav"
+            MIME_TYPE="audio/x-wav" RELATIVE_MEDIA_URL="audio.wav"/>
+        <MEDIA_DESCRIPTOR
+            MEDIA_URL="video.mp4"
+            MIME_TYPE="video/mp4" RELATIVE_MEDIA_URL="video.mp4"/>
+        <PROPERTY NAME="URN">urn:nl-mpi-tools-elan-eaf:123a0130-75c4-4335-a1e8-49309177494d</PROPERTY>
+        <PROPERTY NAME="lastUsedAnnotationId">14</PROPERTY>
+    </HEADER>
+    <TIME_ORDER>
+        <TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="6490"/>
+        <TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="8700"/>
+        <TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="10100"/>
+        <TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="15040"/>
+        <TIME_SLOT TIME_SLOT_ID="ts5" TIME_VALUE="15040"/>
+        <TIME_SLOT TIME_SLOT_ID="ts6" TIME_VALUE="18930"/>
+        <TIME_SLOT TIME_SLOT_ID="ts7" TIME_VALUE="20920"/>
+        <TIME_SLOT TIME_SLOT_ID="ts8" TIME_VALUE="20920"/>
+        <TIME_SLOT TIME_SLOT_ID="ts9" TIME_VALUE="21020"/>
+        <TIME_SLOT TIME_SLOT_ID="ts10" TIME_VALUE="24860"/>
+        <TIME_SLOT TIME_SLOT_ID="ts11" TIME_VALUE="24890"/>
+        <TIME_SLOT TIME_SLOT_ID="ts12" TIME_VALUE="25030"/>
+        <TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="31910"/>
+        <TIME_SLOT TIME_SLOT_ID="ts14" TIME_VALUE="33610"/>
+        <TIME_SLOT TIME_SLOT_ID="ts15" TIME_VALUE="39580"/>
+        <TIME_SLOT TIME_SLOT_ID="ts16" TIME_VALUE="40480"/>
+        <TIME_SLOT TIME_SLOT_ID="ts17" TIME_VALUE="50960"/>
+        <TIME_SLOT TIME_SLOT_ID="ts18" TIME_VALUE="52210"/>
+        <TIME_SLOT TIME_SLOT_ID="ts19" TIME_VALUE="54390"/>
+        <TIME_SLOT TIME_SLOT_ID="ts20" TIME_VALUE="55760"/>
+        <TIME_SLOT TIME_SLOT_ID="ts21" TIME_VALUE="58840"/>
+        <TIME_SLOT TIME_SLOT_ID="ts22" TIME_VALUE="60130"/>
+        <TIME_SLOT TIME_SLOT_ID="ts23" TIME_VALUE="69700"/>
+        <TIME_SLOT TIME_SLOT_ID="ts24" TIME_VALUE="70880"/>
+        <TIME_SLOT TIME_SLOT_ID="ts25" TIME_VALUE="79450"/>
+        <TIME_SLOT TIME_SLOT_ID="ts26" TIME_VALUE="80840"/>
+    </TIME_ORDER>
+    <TIER LINGUISTIC_TYPE_REF="DogGazeCV" TIER_ID="DOG_GAZE">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a6"
+                CVE_REF="cveid_3d7b227c-6d89-4a33-b5ff-64933081d135"
+                TIME_SLOT_REF1="ts2" TIME_SLOT_REF2="ts7">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT_WITH_FOOD</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a7"
+                CVE_REF="cveid_bd607b92-f27c-4329-b4df-edd31634c059"
+                TIME_SLOT_REF1="ts8" TIME_SLOT_REF2="ts11">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a9"
+                CVE_REF="cveid_bd607b92-f27c-4329-b4df-edd31634c059"
+                TIME_SLOT_REF1="ts13" TIME_SLOT_REF2="ts14">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a11"
+                CVE_REF="cveid_bd607b92-f27c-4329-b4df-edd31634c059"
+                TIME_SLOT_REF1="ts15" TIME_SLOT_REF2="ts16">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a12"
+                CVE_REF="cveid_bd607b92-f27c-4329-b4df-edd31634c059"
+                TIME_SLOT_REF1="ts19" TIME_SLOT_REF2="ts20">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a13"
+                CVE_REF="cveid_bd607b92-f27c-4329-b4df-edd31634c059"
+                TIME_SLOT_REF1="ts21" TIME_SLOT_REF2="ts22">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a14"
+                CVE_REF="cveid_bd607b92-f27c-4329-b4df-edd31634c059"
+                TIME_SLOT_REF1="ts25" TIME_SLOT_REF2="ts26">
+                <ANNOTATION_VALUE>LOOKING_AT_PARTICIPANT</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="DogBodyContactCV" TIER_ID="DOG_BODY_CONTACT"/>
+    <TIER LINGUISTIC_TYPE_REF="FoodSearchInitiation" TIER_ID="FOOD_SEARCH_INITIATION">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a10"
+                CVE_REF="cveid_ef3fdb76-fb4f-4efd-806f-d7400532c6b1"
+                TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts12">
+                <ANNOTATION_VALUE>FOOD_SEARCH_INITIATION</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="DogVocalizationCV" TIER_ID="DOG_VOCALIZATION"/>
+    <TIER LINGUISTIC_TYPE_REF="HumanVocalizationCV" TIER_ID="HUMAN_VOCALIZATION">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a1"
+                CVE_REF="cveid_0c4caa80-1269-4be9-8eb8-88945c043329"
+                TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts9">
+                <ANNOTATION_VALUE>SPEAKING_TO_DOG</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a2"
+                CVE_REF="cveid_0f0fcee8-952f-4619-9a44-8a3e7fa9462e"
+                TIME_SLOT_REF1="ts17" TIME_SLOT_REF2="ts18">
+                <ANNOTATION_VALUE>LAUGHING</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a3"
+                CVE_REF="cveid_0f0fcee8-952f-4619-9a44-8a3e7fa9462e"
+                TIME_SLOT_REF1="ts23" TIME_SLOT_REF2="ts24">
+                <ANNOTATION_VALUE>LAUGHING</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <TIER LINGUISTIC_TYPE_REF="HumanDogInteractionCV" TIER_ID="HUMAN_DOG_INTERACTION">
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a4"
+                CVE_REF="cveid_72fa22fa-a92a-40c6-8a4c-6705975f9fb8"
+                TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts4">
+                <ANNOTATION_VALUE>PRESENTING_FOOD</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+        <ANNOTATION>
+            <ALIGNABLE_ANNOTATION ANNOTATION_ID="a5"
+                CVE_REF="cveid_72fa22fa-a92a-40c6-8a4c-6705975f9fb8"
+                TIME_SLOT_REF1="ts5" TIME_SLOT_REF2="ts6">
+                <ANNOTATION_VALUE>PRESENTING_FOOD</ANNOTATION_VALUE>
+            </ALIGNABLE_ANNOTATION>
+        </ANNOTATION>
+    </TIER>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="DogGazeCV"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="DogGazeCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="DogBodyContactCV"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="DogBodyContactCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="FoodSearchInitiation"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="FoodSearchInitiation" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="DogVocalizationCV"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="DogVocalizationCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="HumanGazeCV"
+        GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="HumanGazeCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="HumanVocalizationCV"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="HumanVocalizationCV" TIME_ALIGNABLE="true"/>
+    <LINGUISTIC_TYPE CONTROLLED_VOCABULARY_REF="HumanDogInteractionCV"
+        GRAPHIC_REFERENCES="false"
+        LINGUISTIC_TYPE_ID="HumanDogInteractionCV" TIME_ALIGNABLE="true"/>
+    <LANGUAGE LANG_DEF="http://cdb.iso.org/lg/CDB-00130975-001"
+        LANG_ID="und" LANG_LABEL="undetermined (und)"/>
+    <CONSTRAINT
+        DESCRIPTION="Time subdivision of parent annotation's time interval, no time gaps allowed within this interval" STEREOTYPE="Time_Subdivision"/>
+    <CONSTRAINT
+        DESCRIPTION="Symbolic subdivision of a parent annotation. Annotations refering to the same parent are ordered" STEREOTYPE="Symbolic_Subdivision"/>
+    <CONSTRAINT DESCRIPTION="1-1 association with a parent annotation" STEREOTYPE="Symbolic_Association"/>
+    <CONSTRAINT
+        DESCRIPTION="Time alignable annotations within the parent annotation's time interval, gaps are allowed" STEREOTYPE="Included_In"/>
+    <CONTROLLED_VOCABULARY CV_ID="DogGazeCV">
+        <DESCRIPTION LANG_REF="und">視線の対象</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_bd607b92-f27c-4329-b4df-edd31634c059">
+            <CVE_VALUE DESCRIPTION="参加者を見る" LANG_REF="und">LOOKING_AT_PARTICIPANT</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_f6828a95-6132-485d-9092-627a4cad764f">
+            <CVE_VALUE DESCRIPTION="V字の端を見る" LANG_REF="und">LOOKING_AT_V_END</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_3d7b227c-6d89-4a33-b5ff-64933081d135">
+            <CVE_VALUE DESCRIPTION="犬が餌を持っている参加者を見ている" LANG_REF="und">LOOKING_AT_PARTICIPANT_WITH_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="DogBodyContactCV">
+        <DESCRIPTION LANG_REF="und">身体の接触状態</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_b1ca14f1-5bdc-4686-98ed-dee380c7de1e">
+            <CVE_VALUE DESCRIPTION="鼻を地面につけている" LANG_REF="und">NOSE_TO_GROUND</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="FoodSearchInitiation">
+        <DESCRIPTION LANG_REF="und">餌を探し始める</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_ef3fdb76-fb4f-4efd-806f-d7400532c6b1">
+            <CVE_VALUE DESCRIPTION="参加者が餌を置いてから座り，犬がブリーダーから解放される" LANG_REF="und">FOOD_SEARCH_INITIATION</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="DogVocalizationCV">
+        <DESCRIPTION LANG_REF="und">発声</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_20a6b752-3a55-45cb-8549-640a6b05d058">
+            <CVE_VALUE DESCRIPTION="鳴いている" LANG_REF="und">VOCALIZING</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="HumanGazeCV">
+        <DESCRIPTION LANG_REF="und">視線の対象</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_c8fd4229-2d00-4969-8613-036fde472dd2">
+            <CVE_VALUE DESCRIPTION="犬を見る" LANG_REF="und">LOOKING_AT_DOG</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_d66f4b72-ec14-472d-8944-3c5876ff0e22">
+            <CVE_VALUE DESCRIPTION="餌を見る" LANG_REF="und">LOOKING_AT_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="HumanVocalizationCV">
+        <DESCRIPTION LANG_REF="und">発声</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_0c4caa80-1269-4be9-8eb8-88945c043329">
+            <CVE_VALUE DESCRIPTION="犬に話しかける" LANG_REF="und">SPEAKING_TO_DOG</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_f5e32c2f-401a-455b-a521-2d0c800fe9c7">
+            <CVE_VALUE DESCRIPTION="犬以外に話す" LANG_REF="und">SPEAKING_OTHER</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_0f0fcee8-952f-4619-9a44-8a3e7fa9462e">
+            <CVE_VALUE DESCRIPTION="笑う" LANG_REF="und">LAUGHING</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+    <CONTROLLED_VOCABULARY CV_ID="HumanDogInteractionCV">
+        <DESCRIPTION LANG_REF="und">インタラクション</DESCRIPTION>
+        <CV_ENTRY_ML CVE_ID="cveid_72fa22fa-a92a-40c6-8a4c-6705975f9fb8">
+            <CVE_VALUE DESCRIPTION="犬に餌を見せる" LANG_REF="und">PRESENTING_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+        <CV_ENTRY_ML CVE_ID="cveid_af0ddb5d-7f40-469f-99d0-ca86f998bf9d">
+            <CVE_VALUE DESCRIPTION="餌を指さす" LANG_REF="und">POINTING_TO_FOOD</CVE_VALUE>
+        </CV_ENTRY_ML>
+    </CONTROLLED_VOCABULARY>
+</ANNOTATION_DOCUMENT>
