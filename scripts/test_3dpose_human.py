@@ -20,9 +20,9 @@ def detect_base_dir() -> Path:
     candidates = [
         # このスクリプトの置き場所を先に見る (worktree から動かしたとき main のデータを読まないように。#672・#677)
         Path(__file__).resolve().parent.parent,
-        Path("/mnt/c/knowledge/dev/cronos"),
+        Path("/mnt/c/dev/cronos"),
         Path("/workspace/dev/cronos"),
-        Path("C:/knowledge/dev/cronos"),
+        Path("C:/dev/cronos"),
         Path("D:/knowledge/dev/cronos"),
         Path("."),
     ]

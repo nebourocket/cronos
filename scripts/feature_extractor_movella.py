@@ -239,7 +239,7 @@ SESSION_EXCEL_CANDIDATES = [
 ]
 
 OUTPUT_DIR = Path(
-    r"C:/knowledge/dev/cronos/data/output"
+    r"C:/dev/cronos/data/output"
 )
 # スクリプトの置き場所の data/output を先に見る (worktree から動かしても main に書かない。#681)
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "data" / "output"
