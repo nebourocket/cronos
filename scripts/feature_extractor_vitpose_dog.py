@@ -154,7 +154,7 @@ def detect_session_excel() -> Path:
 # ============================================================
 
 OUTPUT_DIR = Path(
-    r"C:/knowledge/dev/cronos/data/output"
+    r"C:/dev/cronos/data/output"
 )
 
 
