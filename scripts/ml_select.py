@@ -69,7 +69,7 @@ import ml_annotation as man  # noqa: E402
 
 warnings.filterwarnings("ignore")
 OUT = DEV / "cronos" / "data" / "others" / "ml_select"
-CACHE_TAG = "v2"   # oof・ranking・Prep などを変えたら上げる (joblib のキャッシュは引数しか見ないため)
+CACHE_TAG = "v3"   # oof・ranking・Prep などを変えたら上げる (joblib のキャッシュは引数しか見ないため)
 SEED = 20261125
 N_SPLIT, N_REP = 5, 10
 INNER = 4
@@ -206,7 +206,12 @@ def dog_halves(y: np.ndarray, g: np.ndarray, rng: np.random.Generator) -> np.nda
 
 def ranking(X: np.ndarray, y: np.ndarray, g: np.ndarray, method: str, seed: int) -> np.ndarray:
     """学習側の行だけで列を良い順に並べた添字 (上位 k 列を使う)。"""
-    cand = decorrelated_pool(X, y, POOL, RHO_MAX)
+    # 似た列を除くと候補が最大の k より少なくなることがある (音声などは似た列が多い)．そのときは候補を倍にして選び直す
+    pool = POOL
+    cand = decorrelated_pool(X, y, pool, RHO_MAX)
+    while len(cand) < max(KS) and pool < X.shape[1]:
+        pool *= 2
+        cand = decorrelated_pool(X, y, pool, RHO_MAX)
     if method == "auc":
         return cand
     rng = np.random.default_rng(seed)
