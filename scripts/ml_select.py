@@ -23,7 +23,8 @@
 確認
   試行長だけで当てた基準．出した確率と試行長の順位相関．各列から試行長 (対数) で説明できる分を引いてから選ぶ版
   (resid．参考: テスト側の残差に試行長が入り込み，確率と試行長の相関がかえって強くなるので結果には使わない)．
-  犬ごとにラベルを入れ替える並べ替え検定 (入れ子の選び方ごと N_PERM 回やり直す)．
+  犬ごとにラベルを入れ替える並べ替え検定 (入れ子の選び方ごと N_PERM 回やり直す)．p は「いちばん良い設定」を
+  決めた後の条件つき (約 60 の設定から最大を選んだ分は入っていない) なので，その分だけ小さく出る．
   最後に全 72 試行で選んだ列 (最終の列) と，外側の分割で選ばれた割合 (安定性) を出す．
 
 出力 (cronos/data/others/ml_select/．git 管理外)
@@ -68,6 +69,7 @@ import ml_annotation as man  # noqa: E402
 
 warnings.filterwarnings("ignore")
 OUT = DEV / "cronos" / "data" / "others" / "ml_select"
+CACHE_TAG = "v2"   # oof・ranking・Prep などを変えたら上げる (joblib のキャッシュは引数しか見ないため)
 SEED = 20261125
 N_SPLIT, N_REP = 5, 10
 INNER = 4
@@ -128,6 +130,7 @@ def window_features(fr: pd.DataFrame, lo: float, hi: float, tag: str) -> dict[st
             continue
         if c.startswith("km_"):
             v = w[c].dropna().astype(int)
+            v = v[v >= 0]   # -1 = 状態なし (信号が無いフレーム)．分母に入れない (レビューの指摘)
             for k in range(10):
                 out[f"{tag}:{c}={k}"] = float((v == k).mean()) if len(v) else np.nan
             continue
@@ -194,10 +197,11 @@ def decorrelated_pool(X: np.ndarray, y: np.ndarray, pool: int, rho_max: float) -
 def dog_halves(y: np.ndarray, g: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """犬の半分を選んだ行の添字 (成功が 2 試行以上入るまで引き直す)。"""
     dogs = np.unique(g)
-    while True:
+    for _ in range(1000):
         pick = np.isin(g, rng.choice(dogs, len(dogs) // 2, replace=False))
         if y[pick].sum() >= 2 and (1 - y[pick]).sum() >= 2:
             return np.flatnonzero(pick)
+    raise RuntimeError("犬の半分に成功と失敗が 2 試行ずつ入りません")
 
 
 def ranking(X: np.ndarray, y: np.ndarray, g: np.ndarray, method: str, seed: int) -> np.ndarray:
@@ -233,7 +237,8 @@ class Prep:
             self.D = lambda d: np.column_stack([np.ones(len(d)), np.log(d)])
             self.coef = np.linalg.lstsq(self.D(dur), Z, rcond=None)[0]
             Z = Z - self.D(dur) @ self.coef
-        self.keep = np.flatnonzero(Z.std(0) > 1e-12)
+        # 一定の列は相対の大きさで判定する (試行長の分を引いた後の丸めの揺れを列として残さないため)
+        self.keep = np.flatnonzero(Z.std(0) > 1e-9 * (np.abs(self._fill(X)).max(0) + 1))
         self.train = Z[:, self.keep]
 
     def _fill(self, X):
@@ -265,6 +270,7 @@ def fit_predict(Xtr, ytr, gtr, dtr, Xte, dte, method, resid, seed, combos):
     """学習側で前処理と並べ替えを 1 回だけ行い，(k, モデル) ごとのテスト側の確率と選んだ列 (元の添字) を返します。"""
     pp = Prep(Xtr, dtr if resid else None)
     order = ranking(pp.train, ytr, gtr, method, seed)
+    assert len(order) >= max(k for k, _ in combos), "候補の列が k より少ない"
     Zte = pp(Xte, dte)
     out = {}
     for k, mo in combos:
@@ -330,7 +336,7 @@ def main() -> None:
     n_rep = 2 if args.quick else N_REP
     N_PERM = 5 if args.quick else args.perm
     OUT.mkdir(parents=True, exist_ok=True)
-    _runs = Memory(str(OUT / "cache"), verbose=0).cache(_runs_impl)
+    _runs = Memory(str(OUT / f"cache_{CACHE_TAG}"), verbose=0).cache(_runs_impl)
 
     d, mod_of = load_table(args.rebuild)
     y, g, dur = d.res.to_numpy(int), d.dog.to_numpy(), d.dur.to_numpy(float)
