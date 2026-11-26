@@ -5,10 +5,15 @@
 ユーザー依頼 (2026-11-26)「私がつけたアノテーションの前半後半 (犬を放す前・後) と，センサーから取ったものの前半後半の
 4 分類に分けた上で，4 分類それぞれ・アノテーション全部・センサー全部・どっちも使って機械学習を回したり特徴量を取ったり」。
 
+放した時刻
+  FOOD_SEARCH_INITIATION の区間の中点 (t0 + t1) / 2 (release_time.py．区間が短いため。cronos#7)。センサー側の
+  spre・searly・spost の窓はこの時刻で作り直す。ただしアノテーション側 (pre・pre_last・early・post) は
+  ml_annotation が従来どおり t0 で切った列をそのまま使う (中点との差は中央値 0.15 秒ほど)。この食い違いは残る。
+
 組 (列の出どころは ml_select.load_table と同じ．犬種・カメラは入れない)
   A_pre    アノテーション・放す前          ml_annotation の pre と pre_last
   A_post   アノテーション・放した後        early (放した直後 15 秒) と post (放してから試行の終わりまで)
-  S_pre    センサー・放す前                放す直前 10 秒の窓 (spre)
+  S_pre    センサー・放す前                放す直前 10 秒の窓 (spre．中点で切る)
   S_post   センサー・放した後              放した直後 15 秒 (searly) と，放してから試行の終わりまで (spost．この解析で足す)
   A_all    アノテーション全部              A_pre ＋ A_post ＋ 試行 1 のアノテーション (p1)
   S_all    センサー全部                    S_pre ＋ S_post ＋ 試行全体のセンサーの特徴量 (全モダリティ)
@@ -24,7 +29,7 @@
   組の中の列ごとに Mann–Whitney の U 検定，組の中で BH 補正し，q < 0.05 の数と Cliff の δ の大きい列を出す。
 
 出力 (cronos/data/others/ml_quadrant/．git 管理外)
-  table.parquet  results.csv (組 × 設定)  best.csv (組ごとの最良)  univariate.csv  top.csv (組ごとの上位の列)
+  table_v2.parquet  results.csv (組 × 設定)  best.csv (組ごとの最良)  univariate.csv  top.csv (組ごとの上位の列)
 
 実行例:
     ~/miniconda3/envs/gpu/bin/python dev/cronos/scripts/ml_quadrant.py
@@ -34,6 +39,13 @@ from __future__ import annotations
 import argparse
 import json
 
+import os
+
+# 24 コアで取り合って遅くならないように，numpy・sklearn を読む前にスレッドを抑える
+os.environ.setdefault("OMP_NUM_THREADS", "6")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "6")
+os.environ.setdefault("MKL_NUM_THREADS", "6")
+
 import numpy as np
 import pandas as pd
 from joblib import Memory
@@ -42,9 +54,10 @@ from statsmodels.stats.multitest import multipletests
 
 import ml_select as ms
 from ml_select import DEV, FRAMES, man, mla
+from release_time import release_times
 
 OUT = DEV / "cronos" / "data" / "others" / "ml_quadrant"
-CACHE_TAG = "v1"
+CACHE_TAG = "v2"   # 放した時刻を t0 から中点に変えた (cronos#7)
 COMBOS = [(k, "ens") for k in (5, 10, 20)]
 METHODS = ("auc", "et")
 SETS = {"A_pre": "アノテーション・放す前", "A_post": "アノテーション・放した後", "S_pre": "センサー・放す前",
@@ -52,26 +65,39 @@ SETS = {"A_pre": "アノテーション・放す前", "A_post": "アノテーシ
         "A_early": "アノテーション・放した直後 15 秒", "S_early": "センサー・放した直後 15 秒"}
 
 
-def post_sensor_table(d: pd.DataFrame) -> pd.DataFrame:
-    """放してから試行の終わりまで (spost) のセンサーの特徴量 (ml_select.window_features と同じ要約)。"""
+def window_sensor_table(d: pd.DataFrame) -> pd.DataFrame:
+    """放した時刻 (中点) で，spre (直前 10 秒)・searly (直後 15 秒)・spost (放してから試行の終わりまで) を作る。
+
+    要約は ml_select.window_features と同じ。ml_select.early_sensor_table (t0 で切る) の代わり。
+    """
     ev = pd.read_csv(DEV / "cronos" / "data" / "others" / "ml_annotation" / "events.csv")
-    rel = ev[ev.label == "FOOD_SEARCH_INITIATION"].groupby(["session", "phase"]).t0.min()
+    rel = release_times(ev)
     rows = []
     for s, ph, dur in zip(d.session, d.phase, d.dur):
         fr = pd.read_parquet(FRAMES / f"{s}_{ph}.parquet")
         r = float(rel.loc[(s, ph)])
-        rows.append({"session": s, "phase": ph, **ms.window_features(fr, r, float(dur) + 1.0, "spost")})
+        if r + ms.EARLY_WIN > dur or fr.t_sec.max() < r + ms.EARLY_WIN - 0.5:   # 窓が欠ける試行は欠けにする
+            print("窓が欠ける", s, ph, round(fr.t_sec.max(), 1), flush=True)
+            fr = fr.iloc[:0]
+        rows.append({"session": s, "phase": ph, **ms.window_features(fr, max(0.0, r - ms.PRE_WIN), r, "spre"),
+                     **ms.window_features(fr, r, r + ms.EARLY_WIN, "searly"),
+                     **ms.window_features(fr, r, float(dur) + 1.0, "spost")})
     return pd.DataFrame(rows)
 
 
 def load() -> tuple[pd.DataFrame, dict[str, str]]:
-    f, fm = OUT / "table.parquet", OUT / "mod_of.json"
+    f, fm = OUT / f"table_{CACHE_TAG}.parquet", OUT / f"mod_of_{CACHE_TAG}.json"
     if f.exists() and fm.exists():
         return pd.read_parquet(f), json.loads(fm.read_text())
     d, mod_of = ms.load_table()
-    sp = post_sensor_table(d)
+    # ml_select の表の spre・searly は t0 で切ってあるので捨て，中点で作り直す
+    old = [c for c in d.columns if c.startswith(("spre:", "searly:"))]
+    d = d.drop(columns=old)
+    mod_of = {c: m for c, m in mod_of.items() if c not in old}
+    sp = window_sensor_table(d)
     d = d.merge(sp, on=["session", "phase"], how="left")
-    mod_of = mod_of | {c: "sensor_post" for c in sp.columns if c not in ("session", "phase")}
+    mod_of = mod_of | {c: ("sensor_post" if c.startswith("spost:") else "sensor_early")
+                       for c in sp.columns if c not in ("session", "phase")}
     OUT.mkdir(parents=True, exist_ok=True)
     d.to_parquet(f)
     fm.write_text(json.dumps(mod_of, ensure_ascii=False))
