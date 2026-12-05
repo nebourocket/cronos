@@ -248,10 +248,10 @@ def group_cols(cols: list[str], group: str) -> list[str]:
     return [c for c in cols if c.split(":")[0] in base]
 
 
-def evaluate(X: np.ndarray, y: np.ndarray, g: np.ndarray) -> tuple[dict, np.ndarray]:
+def evaluate(X: np.ndarray, y: np.ndarray, g: np.ndarray, splits=None) -> tuple[dict, np.ndarray]:
     P = np.full(len(y), np.nan)
     cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)
-    for tr, te in cv.split(X, y, g):
+    for tr, te in (cv.split(X, y, g) if splits is None else splits):
         m = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, max_leaf_nodes=31, class_weight="balanced",
                                            random_state=SEED)
         m.fit(X[tr], y[tr])

@@ -65,13 +65,14 @@ SETS = {"A_pre": "アノテーション・放す前", "A_post": "アノテーシ
         "A_early": "アノテーション・放した直後 15 秒", "S_early": "センサー・放した直後 15 秒"}
 
 
-def window_sensor_table(d: pd.DataFrame) -> pd.DataFrame:
+def window_sensor_table(d: pd.DataFrame, rel: pd.Series | None = None) -> pd.DataFrame:
     """放した時刻 (中点) で，spre (直前 10 秒)・searly (直後 15 秒)・spost (放してから試行の終わりまで) を作る。
 
     要約は ml_select.window_features と同じ。ml_select.early_sensor_table (t0 で切る) の代わり。
     """
-    ev = pd.read_csv(DEV / "cronos" / "data" / "others" / "ml_annotation" / "events.csv")
-    rel = release_times(ev)
+    if rel is None:
+        ev = pd.read_csv(DEV / "cronos" / "data" / "others" / "ml_annotation" / "events.csv")
+        rel = release_times(ev)
     rows = []
     for s, ph, dur in zip(d.session, d.phase, d.dur):
         fr = pd.read_parquet(FRAMES / f"{s}_{ph}.parquet")
