@@ -152,9 +152,10 @@ def contingent(src_on: list[float], dst_on: list[float], lo: float, hi: float) -
     return float(np.mean([((d > t) & (d <= t + CONTINGENT)).any() for t in s]))
 
 
-def trial_features(ev: pd.DataFrame, end: float) -> dict[str, float]:
+def trial_features(ev: pd.DataFrame, end: float, rel: float | None = None) -> dict[str, float]:
     """1 試行の区間から特徴量を作ります。end は試行の長さ (SESSION.xlsx)。"""
-    rel = float(ev.loc[ev.label == "FOOD_SEARCH_INITIATION", "t0"].iloc[0])
+    if rel is None:
+        rel = float(ev.loc[ev.label == "FOOD_SEARCH_INITIATION", "t0"].iloc[0])
     iv = {short: merged(list(zip(g.t0, g.t1))) for lab, short in LABELS.items()
           for g in [ev[ev.label == lab]]}
     for u, parts in UNIONS.items():
