@@ -10,7 +10,8 @@ Phase 開始からの1秒窓ごとに1行。最後の窓は解放時刻で切る
 正の長さで重なれば1と数え、長い区間は複数窓に現れる。点イベントは時刻を含む
 窓で数える。合計時間は区間の和集合なので、同一ラベルの重複で二重計上しない。
 行動なしの回数・時間は0、平均・最長・最終終了からの秒数は欠損。記録漏れの有無は
-CSV の形式から判定できない。起点ラベルも出力するが、開始時刻で切るため通常は0。
+CSV の形式から判定できない。ラベル空欄の区間は推測せず空欄のまま別組として出力し、
+label_present で識別する。起点ラベルも出力するが、開始時刻で切るため通常は0。
 
 実行例:
  python scripts/extract_pre_release_annotation_features.py --data-root /mnt/c/cronos_data_edit --output-dir data/others/pre_release_annotation_features
@@ -32,7 +33,7 @@ def read_annotations(path: Path):
         for row in csv.reader(handle):
             if not row or row[0].startswith("#"):
                 continue
-            if len(row) < 7 or not row[0] or not row[5]:
+            if len(row) < 6 or not row[0]:
                 raise ValueError(f"Invalid annotation row: {path}: {row}")
             start, end = float(row[2]), float(row[3])
             if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end):
@@ -104,7 +105,8 @@ def extract(data_root: Path):
             selected = [(start, end) for t, l, start, end in events if (t, l) == (tier, label)]
             summary, windows = label_features(selected, float(trial["onset_sec"]))
             identity = {"session": trial["session"], "phase": trial["phase"], "dog": trial["dog"],
-                        "tier": tier, "label": label, "release_onset_sec": trial["onset_sec"]}
+                        "tier": tier, "label": label, "label_present": bool(label),
+                        "release_onset_sec": trial["onset_sec"]}
             summary_rows.append({**identity, **summary})
             window_rows.extend({**identity, **window} for window in windows)
     return pd.DataFrame(summary_rows), pd.DataFrame(window_rows)
