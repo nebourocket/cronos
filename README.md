@@ -21,6 +21,7 @@
 | `annot_from_sensor.py` | 筆者が目視で付けたアノテーション (ELAN) を，センサーから作った信号 (`interaction_frames`) だけで 1 秒ごとに当てられるか (cronos#5)。単モダリティ 6 組・犬×人・全センサーで，犬ごとの 5 分割の正解率・多数派の正解率・balanced acc・F1・AUC・Cohen の κ → `data/others/annot_sensor/`。図と数値は `dev/ai_beamer_pptx/scripts/make_cronos5_figures.py` |
 | `ml_quadrant.py` | 特徴量を (アノテーション / センサー) × (放す前 / 放した後) の 4 分類と，アノテーション全部・センサー全部・両方・放した直後 15 秒に分け，組ごとに試行 1 失敗の成否を当てる (cronos#5．手順は `ml_select.py` と同じ入れ子 CV)。確率と試行長の相関と，組の中の BH で q < 0.05 の列の数も出す → `data/others/ml_quadrant/` |
 | `ml_early_window.py` | 放す前だけ (アノテーション・センサー・両方) と，放した直後 5・10・15 秒のセンサーだけ (全部 / 位置と犬と参加者の位置関係を除く / さらに犬の移動を除く) で試行 1 失敗の成否を当てる (cronos#11．先生のコメント「ゴールへの接近が座標で分かるデータなしで予測できるか」)。手順は `ml_quadrant.py` と同じで，最良の設定に犬ごとの並べ替え検定 (100 回) を足す → `data/others/ml_early_window/` |
+| `gee_trial_duration_by_search_onset.py` | 試行1失敗セッションの全 Phase で探索開始時刻と試行長を犬単位の Gaussian GEE で比較。試行長に開始時刻以前も含まれるため機械的な関連に注意。実行方法はスクリプト先頭に記載 |
 | `ml.py` | 機械学習パイプライン: 迂回課題の成否判定 (固定窓の横移動・解釈しやすい 18 特徴量, 犬単位 CV), GEE・ブートストラップ, 横移動の差が現れる時刻。修論 6 章の数値と図を出す |
 | `test_*.py` | 各抽出器のテスト |
 | `format_script.py` | 統合レポート Markdown の整形 |
