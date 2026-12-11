@@ -24,14 +24,14 @@ def load_trials(data_root: Path) -> pd.DataFrame:
     sheet = pd.read_excel(data_root / "SESSION.xlsx", sheet_name="Sheet1")
     sheet = sheet.copy()
     sheet["phase"] = sheet["FOLDER_PATH"].astype(str).str.extract(r"/(PHASE[123])$")
-    phases = sheet[sheet["phase"].notna()].copy()
+    phases: pd.DataFrame = sheet.loc[sheet["phase"].notna()].copy()
     if phases.duplicated(["SESSION_ID", "phase"]).any():
         raise ValueError("Duplicate session and phase in SESSION.xlsx")
     failed = phases.loc[(phases["phase"] == "PHASE1") & (phases["RESULT"] == 0), "SESSION_ID"]
-    selected = phases[phases["SESSION_ID"].isin(failed)].copy()
+    selected: pd.DataFrame = phases.loc[phases["SESSION_ID"].isin(failed)].copy()
     if selected.empty:
         raise ValueError("No sessions with a failed Phase 1")
-    if not selected.groupby("SESSION_ID")["phase"].agg(set).apply(lambda x: x == {"PHASE1", "PHASE2", "PHASE3"}).all():
+    if any(set(group["phase"]) != {"PHASE1", "PHASE2", "PHASE3"} for _, group in selected.groupby("SESSION_ID")):
         raise ValueError("A selected session is missing a phase")
 
     rows = []
@@ -51,7 +51,7 @@ def load_trials(data_root: Path) -> pd.DataFrame:
             "onset_sec": float(events[0][2]),
         })
     trials = pd.DataFrame(rows)
-    if trials["dog"].isna().any() or trials["dog"].astype(str).str.strip().eq("").any():
+    if trials["dog"].isna().to_numpy().any() or trials["dog"].astype(str).str.strip().eq("").to_numpy().any():
         raise ValueError("Missing dog identifier")
     if not np.isfinite(trials[["duration_sec", "onset_sec"]].to_numpy()).all():
         raise ValueError("Missing or non-finite time")
@@ -69,7 +69,7 @@ def fit_gee(trials: pd.DataFrame):
         cov_struct=sm.cov_struct.Exchangeable(),
     )
     result = model.fit(cov_type="robust")
-    if not result.converged:
+    if result is None or not result.converged:
         raise RuntimeError("GEE did not converge")
     return result
 
