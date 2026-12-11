@@ -8,8 +8,8 @@ summary.csv は全対象から既に生成済みのため、厳密な意味で�
 ではない。学習用の観測ラベルだけから特徴量列を定め、検証のみのラベルは使わない。
 
 7種の基礎特徴量以外（窓の値、Phase、犬、セッション、探索開始時刻）は入力しない。
-訓練だけの中央値で欠損補完し、訓練の平均・標準偏差で Z 標準化する。学習用で
-全欠損または定数の列は除く。正則化 C=1 と閾値0.5は事前固定し、設定探索はしない。
+行動が出現しなかった値（出現回数0の列とラベル欠落）はゼロとし、それ以外の欠損は
+停止する。訓練の平均・標準偏差で Z 標準化する。学習用で全て同じ値の列は除く。正則化 C=1 と閾値0.5は事前固定し、設定探索はしない。
 実行例:
  python scripts/train_pre_release_annotation_logistic.py --session-file /mnt/c/cronos_data_edit/SESSION.xlsx --features data/others/pre_release_annotation_features/summary.csv --output-dir data/others/pre_release_annotation_logistic
 """
@@ -25,7 +25,6 @@ import numpy as np
 import openpyxl
 import pandas as pd
 from sklearn.exceptions import ConvergenceWarning
-from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, roc_auc_score
 from sklearn.pipeline import make_pipeline
@@ -128,7 +127,18 @@ def training_and_validation_features(path, permitted):
             label = (row["tier"], row["label"])
             if label in rows.setdefault(key, {}):
                 raise ValueError("Duplicate tier and label in a trial")
-            rows[key][label] = {feature: float(row[feature]) if row[feature] else np.nan for feature in FEATURES}
+            # 出現回数0のラベルは、平均・最大などが空欄でもゼロとして扱う。
+            # それ以外の空欄は記録漏れの可能性があるため、黙って埋めずに止める。
+            event_count = int(row["event_count"])
+            values = {}
+            for feature in FEATURES:
+                if row[feature]:
+                    values[feature] = float(row[feature])
+                elif event_count == 0:
+                    values[feature] = 0.0
+                else:
+                    raise ValueError("Missing feature for an observed label")
+            rows[key][label] = values
     return rows
 
 
@@ -142,7 +152,9 @@ def make_matrix(rows, outcomes, split):
         raise ValueError("No labels observed in training")
     keys = sorted(rows)
     columns = pd.MultiIndex.from_product([labels, FEATURES], names=["tier_label", "feature"])
-    x = pd.DataFrame([[rows[key].get(label, {}).get(feature, np.nan) for label in labels for feature in FEATURES]
+    # その試行に現れなかったラベルは、出現なしとして全特徴量をゼロにする。
+    absent = {feature: 0.0 for feature in FEATURES}
+    x = pd.DataFrame([[rows[key].get(label, absent)[feature] for label in labels for feature in FEATURES]
                       for key in keys], index=pd.MultiIndex.from_tuples(keys), columns=columns)
     y = pd.Series([outcomes[key] for key in keys], index=x.index)
     train = x.index.get_level_values(2).isin(split["train"])
@@ -166,7 +178,7 @@ def run(session_file, features, output_dir):
     names = [f"{tier}|{label}|{feature}" for (tier, label), feature in x_train.columns]
     x_train.columns = names
     x_validation.columns = names
-    model = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
+    model = make_pipeline(StandardScaler(),
                           LogisticRegression(C=1.0, max_iter=5000, random_state=SEED))
     with warnings.catch_warnings():
         warnings.simplefilter("error", ConvergenceWarning)
