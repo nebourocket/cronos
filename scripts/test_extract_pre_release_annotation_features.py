@@ -1,7 +1,9 @@
 """解放時刻・窓境界・重複・欠損の扱いを合成データで確認する。"""
 import unittest
+import tempfile
+from pathlib import Path
 
-from extract_pre_release_annotation_features import extract, label_features
+from extract_pre_release_annotation_features import extract, label_features, read_annotations
 from test_gee_trial_duration_by_search_onset import TrialSelectionTest
 
 
@@ -29,6 +31,12 @@ class LabelFeatureTest(unittest.TestCase):
     def test_invalid_cutoff(self):
         with self.assertRaises(ValueError):
             label_features([], 0)
+
+    def test_empty_label_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "annotation.csv"
+            path.write_text('"DOG_BODY_CONTACT","",1,2,1,""\n', encoding="utf-8")
+            self.assertEqual(read_annotations(path), [("DOG_BODY_CONTACT", "", 1.0, 2.0)])
 
 
 class ExtractionTest(TrialSelectionTest):
