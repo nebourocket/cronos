@@ -60,6 +60,40 @@ class LogisticSplitTest(unittest.TestCase):
         self.assertEqual(y_train.tolist(), [0, 1])
         self.assertEqual(y_val.tolist(), [1])
 
+    def test_absent_label_and_event_free_cells_are_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "features.csv"
+            with path.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=["session", "phase", "dog", "tier", "label", "event_count"] + FEATURES)
+                writer.writeheader()
+                writer.writerow({"session": "s1", "phase": "PHASE2", "dog": "train1", "tier": "t", "label": "seen",
+                                 "event_count": "2", **{k: "1" for k in FEATURES}})
+                writer.writerow({"session": "s1", "phase": "PHASE2", "dog": "train1", "tier": "t", "label": "none",
+                                 **{k: "" for k in FEATURES}, "event_count": "0"})
+            rows = training_and_validation_features(path, {"train1"})
+            key = ("s1", "PHASE2", "train1")
+            self.assertEqual(rows[key][("t", "none")], {k: 0.0 for k in FEATURES})
+            train_2 = ("s2", "PHASE2", "train1")
+            val_key = ("s3", "PHASE2", "val1")
+            all_rows = {key: rows[key], train_2: {("t", "seen"): {k: 3.0 for k in FEATURES}},
+                        val_key: {("t", "seen"): {k: 2.0 for k in FEATURES}}}
+            x_train, _, x_val, _ = make_matrix(
+                all_rows, {key: 0, train_2: 1, val_key: 1},
+                {"train": ["train1"], "validation": ["val1"], "test": []})
+            self.assertFalse(x_train.isna().any().any())
+            self.assertFalse(x_val.isna().any().any())
+
+    def test_observed_label_with_missing_feature_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "features.csv"
+            with path.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=["session", "phase", "dog", "tier", "label", "event_count"] + FEATURES)
+                writer.writeheader()
+                writer.writerow({"session": "s1", "phase": "PHASE2", "dog": "train1", "tier": "t", "label": "bad",
+                                 **{k: "" for k in FEATURES}, "event_count": "1"})
+            with self.assertRaisesRegex(ValueError, "Missing feature for an observed label"):
+                training_and_validation_features(path, {"train1"})
+
 
 if __name__ == "__main__":
     unittest.main()
