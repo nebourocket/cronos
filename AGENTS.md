@@ -12,6 +12,12 @@ CRONOS の研究は 3 つのリポジトリを兄弟フォルダ (`~/dev/`) に�
 | `ai_beamer_pptx` | 図・数値・スライド | `scripts/make_*.py` が cronos の出力を読み、`presentation/generated/*.tex` (`\nv` の数値・表) と `presentation/figures/` (スライドの図) を書く。`scripts/rebuild_all.sh` に足す |
 | `latex_master_thesis` | 修士論文 (Overleaf と GitHub 連携) | `main.tex`。数値は `generated/` (`scripts/sync_generated.sh` でスライドのリポジトリから写す)。図は `figures/` |
 
+## 解析コードとコメントの要件
+
+- 解析を実行するときは [SPEC.md](SPEC.md) を読み、報告する数値を再現できるコードを `scripts/` に残す。セッションのコード片だけで解析を完結させない。
+- スクリプト・関数・変数には、目的が伝わる具体的な名前を付ける。コードコメントと docstring は日本語で、変数定義・解析判断・単位・注意点が追えるように少し多めに書く。
+- 生データと生成結果は Git に入れず、仕様・コード・再実行方法は Git に残す。
+
 決まり:
 
 1. **新しい解析・機械学習をしたら、必ず修論に書く**。本編のストーリーに合わなければ付録に節を足す (やったことは全部残す)。スライドは本編の流れに要るときだけ足す。
