@@ -1,0 +1,43 @@
+"""解放時刻・窓境界・重複・欠損の扱いを合成データで確認する。"""
+import unittest
+
+from extract_pre_release_annotation_features import extract, label_features
+from test_gee_trial_duration_by_search_onset import TrialSelectionTest
+
+
+class LabelFeatureTest(unittest.TestCase):
+    def test_crossing_and_partial_window(self):
+        summary, windows = label_features([(0.5, 2.8), (2.3, 4.0), (3.1, 4.0)], 3.1)
+        self.assertEqual(summary["event_count"], 2)
+        self.assertAlmostEqual(summary["total_duration_sec"], 2.6)
+        self.assertAlmostEqual(summary["seconds_since_last_end"], 0)
+        self.assertEqual([w["overlapping_event_count"] for w in windows], [1, 1, 2, 1])
+        self.assertEqual(windows[-1]["window_end_sec"], 3.1)
+
+    def test_half_open_boundaries_and_point_event(self):
+        summary, windows = label_features([(0, 1), (1, 1), (2, 3)], 2)
+        self.assertEqual(summary["event_count"], 2)
+        self.assertEqual([w["overlapping_event_count"] for w in windows], [1, 1])
+
+    def test_empty_label(self):
+        summary, windows = label_features([], 1.5)
+        self.assertEqual(summary["event_count"], 0)
+        self.assertIsNone(summary["mean_duration_sec"])
+        self.assertIsNone(summary["seconds_since_last_end"])
+        self.assertEqual(len(windows), 2)
+
+    def test_invalid_cutoff(self):
+        with self.assertRaises(ValueError):
+            label_features([], 0)
+
+
+class ExtractionTest(TrialSelectionTest):
+    def test_all_phases_and_boundary_label(self):
+        summary, windows = extract(self.root)
+        self.assertEqual(len(summary), 3)
+        self.assertEqual(summary["event_count"].tolist(), [0, 0, 0])
+        self.assertEqual(len(windows), 6)
+
+
+if __name__ == "__main__":
+    unittest.main()

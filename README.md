@@ -16,6 +16,7 @@
 | `state_sequence_rules.py` | interaction の K-Means の状態の列 (`interaction_frames/*.parquet` の `km_*`) から「A の後に B」の決まりを探す (同じモダリティの並び・人と犬のあいだのきっかけ → 反応・決まりの強さの成否の比較) → `state_rules.xlsx` (2026-10-22) |
 | `raw_feature_*.py` | 姿勢推定モデル (FMPose3D / RTMW3D / ViTPose) からの生特徴量 |
 | `feature_model.py` | 特徴量抽出器のモデル定義 (モデル名の単一ソース) |
+| `extract_pre_release_annotation_features.py` | Phase 1 失敗セッションの全 Phase について、探索開始前の全 tier・ラベルの基礎特徴量と1秒窓ごとの区間数を抽出。入力・出力・重複や境界の扱いはスクリプト先頭に記載 → `data/others/pre_release_annotation_features/` |
 | `ml_annotation.py` | 人が付けたアノテーション (ELAN の `annotation.csv`。試行 1 失敗の 36 セッション) から試行ごとの特徴量を作り，試行 2・3 の成否を機械学習で当てる (#1058)。アノテーションだけ・窓ごと (放す前・放した直後 15 秒・放した後・試行 1)・ほかのモダリティと連結・確率の平均を比べ，AUC・PR-AUC・balanced accuracy・macro F1・成功の F1 を出す → `data/others/ml_annotation/`。図と数値は `dev/ai_beamer_pptx/scripts/make_annotation_ml_figures.py` |
 | `ml_select.py` | 重要な特徴量を学習側の分割の中だけで選び (入れ子 CV)，できるだけ少ない列で試行 1 失敗の試行 2・3 の成否を当てる (cronos#3)。候補は「全部」と「結果が決まる前の窓だけ」(放す前 10 秒・放した直後 15 秒のセンサの要約＋アノテーションの放す前・直後・試行 1)。試行長だけの基準と並べ替え検定も出す → `data/others/ml_select/`。図と数値は `dev/ai_beamer_pptx/scripts/make_mlsel_figures.py` |
 | `annot_from_sensor.py` | 筆者が目視で付けたアノテーション (ELAN) を，センサーから作った信号 (`interaction_frames`) だけで 1 秒ごとに当てられるか (cronos#5)。単モダリティ 6 組・犬×人・全センサーで，犬ごとの 5 分割の正解率・多数派の正解率・balanced acc・F1・AUC・Cohen の κ → `data/others/annot_sensor/`。図と数値は `dev/ai_beamer_pptx/scripts/make_cronos5_figures.py` |
