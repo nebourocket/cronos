@@ -1,0 +1,65 @@
+"""犬の分割、封印、7種類の特徴量だけを使うことを合成データで確かめる。"""
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+
+import pandas as pd
+
+from train_pre_release_annotation_logistic import (FEATURES, fixed_split, make_matrix,
+    outcomes_for_unsealed_dogs, training_and_validation_features)
+
+
+class LogisticSplitTest(unittest.TestCase):
+    def test_fixed_split_reused_and_disjoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "split.json"
+            dogs = [f"dog{i}" for i in range(25)]
+            split = fixed_split(dogs, path)
+            self.assertEqual([len(split[k]) for k in ("train", "validation", "test")], [20, 2, 3])
+            self.assertEqual(split, fixed_split(dogs, path))
+            with self.assertRaises(ValueError):
+                fixed_split(dogs[:-1], path)
+
+    def test_sealed_test_outcome_and_values_are_not_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            metadata = []
+            for dog in ("train1", "train2", "validation", "sealed"):
+                for phase in (1, 2, 3):
+                    metadata.append({"SESSION_ID": dog, "DOG_NAME": dog,
+                        "FOLDER_PATH": f"{dog}/PHASE{phase}",
+                        "RESULT": 0 if phase == 1 else ("invalid" if dog == "sealed" else 1)})
+            pd.DataFrame(metadata).to_excel(root / "SESSION.xlsx", index=False, sheet_name="Sheet1")
+            allowed = {"train1", "train2", "validation"}
+            outcomes = outcomes_for_unsealed_dogs(root / "SESSION.xlsx", allowed)
+            self.assertEqual(len(outcomes), 6)
+            with (root / "features.csv").open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=["session", "phase", "dog", "tier", "label"] + FEATURES)
+                writer.writeheader()
+                for dog in ("train1", "train2", "validation", "sealed"):
+                    for phase in ("PHASE2", "PHASE3"):
+                        values = {k: ("invalid" if dog == "sealed" else "1") for k in FEATURES}
+                        writer.writerow({"session": dog, "phase": phase, "dog": dog,
+                                         "tier": "tier", "label": "label", **values})
+            rows = training_and_validation_features(root / "features.csv", allowed)
+            self.assertEqual(len(rows), 6)
+            self.assertTrue(all(key[2] in allowed for key in rows))
+
+    def test_training_labels_and_columns_only(self):
+        keys = [("s1", "PHASE2", "t1"), ("s2", "PHASE2", "t2"), ("s3", "PHASE2", "v")]
+        rows = {}
+        for index, key in enumerate(keys):
+            rows[key] = {("tier", "seen"): {f: float(index + 1) for f in FEATURES},
+                         ("tier", "validation_only"): {f: (1.0 if index == 2 else 0.0) for f in FEATURES}}
+        x_train, y_train, x_val, y_val = make_matrix(rows, dict(zip(keys, [0, 1, 1])),
+                                                    {"train": ["t1", "t2"], "validation": ["v"], "test": []})
+        self.assertEqual(x_train.shape, (2, 7))
+        self.assertTrue(all(label == ("tier", "seen") for label, feature in x_train.columns))
+        self.assertEqual(x_val.shape, (1, 7))
+        self.assertEqual(y_train.tolist(), [0, 1])
+        self.assertEqual(y_val.tolist(), [1])
+
+
+if __name__ == "__main__":
+    unittest.main()
