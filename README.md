@@ -17,6 +17,7 @@
 | `raw_feature_*.py` | 姿勢推定モデル (FMPose3D / RTMW3D / ViTPose) からの生特徴量 |
 | `feature_model.py` | 特徴量抽出器のモデル定義 (モデル名の単一ソース) |
 | `train_pre_release_annotation_logistic.py` | 解放前の基礎特徴量だけを使うロジスティック回帰。Phase 2・3 を犬単位で分割し、テスト犬を封印して学習・検証だけを行う。既存の Test 犬を維持した別分割（例: 17/5/3）も作成できる。設定と実行方法はスクリプト先頭を参照 |
+| `train_annotation_demo_cooccurrence_logistic.py` | 人のデモ時の基礎ラベルと同時発生特徴量を使う固定分割のロジスティック回帰。Train/Validation/Test は犬単位 17/5/3、Test は未使用。特徴量表・Validation 指標・Train 犬内の Group CV 学習曲線を `data/others/annotation_demo_cooccurrence_logistic/` に出力。詳細はスクリプト先頭を参照 |
 | `extract_pre_release_annotation_features.py` | Phase 1 失敗セッションの全 Phase について、探索開始前の全 tier・ラベルの基礎特徴量と1秒窓ごとの区間数を抽出。入力・出力・重複や境界の扱いはスクリプト先頭に記載 → `data/others/pre_release_annotation_features/` |
 | `ml_annotation.py` | 人が付けたアノテーション (ELAN の `annotation.csv`。試行 1 失敗の 36 セッション) から試行ごとの特徴量を作り，試行 2・3 の成否を機械学習で当てる (#1058)。アノテーションだけ・窓ごと (放す前・放した直後 15 秒・放した後・試行 1)・ほかのモダリティと連結・確率の平均を比べ，AUC・PR-AUC・balanced accuracy・macro F1・成功の F1 を出す → `data/others/ml_annotation/`。図と数値は `dev/ai_beamer_pptx/scripts/make_annotation_ml_figures.py` |
 | `ml_select.py` | 重要な特徴量を学習側の分割の中だけで選び (入れ子 CV)，できるだけ少ない列で試行 1 失敗の試行 2・3 の成否を当てる (cronos#3)。候補は「全部」と「結果が決まる前の窓だけ」(放す前 10 秒・放した直後 15 秒のセンサの要約＋アノテーションの放す前・直後・試行 1)。試行長だけの基準と並べ替え検定も出す → `data/others/ml_select/`。図と数値は `dev/ai_beamer_pptx/scripts/make_mlsel_figures.py` |
