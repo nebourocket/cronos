@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """解放前アノテーションで Phase 2・3 の成否を学習・検証する。
 
-Phase 1 失敗を対象とし、犬単位で約 8:1:1 に固定乱数で分割する。Phase 2・3 の
+Phase 1 失敗を対象とし、犬単位で固定乱数分割する。既定では約 8:1:1 とし、
+--previous-split を指定すると既存のテスト犬を固定したまま指定頭数に分け直す。
+Phase 2・3 の
 テスト犬については成否・特徴量を取り出さず、予測・評価もしない。分割は初回作成後
 に再利用し、対象犬が変わった場合は停止する。別データや新しい分割には別の出力先を使う。
 summary.csv は全対象から既に生成済みのため、厳密な意味で特徴量抽出前の未開封データ
@@ -12,6 +14,7 @@ summary.csv は全対象から既に生成済みのため、厳密な意味で�
 停止する。訓練の平均・標準偏差で Z 標準化する。学習用で全て同じ値の列は除く。正則化 C=1 と閾値0.5は事前固定し、設定探索はしない。
 実行例:
  python scripts/train_pre_release_annotation_logistic.py --session-file /mnt/c/cronos_data_edit/SESSION.xlsx --features data/others/pre_release_annotation_features/summary.csv --output-dir data/others/pre_release_annotation_logistic
+ python scripts/train_pre_release_annotation_logistic.py --session-file /mnt/c/cronos_data_edit/SESSION.xlsx --features data/others/pre_release_annotation_features/summary.csv --output-dir data/others/pre_release_annotation_logistic_17_5_3 --train-dogs 17 --validation-dogs 5 --previous-split data/others/pre_release_annotation_logistic/sealed_split.json
 """
 import argparse
 import csv
@@ -44,36 +47,107 @@ def read_rows(path):
     return workbook, header, rows
 
 
-def eligible_dogs(path):
+def phase1_dog_ids(path):
+    """Phase 1 行にいる犬のIDだけを集め、成否列には触れない。"""
     workbook, header, rows = read_rows(path)
     dogs = set()
     try:
         for row in rows:
             folder = str(row[header["FOLDER_PATH"]].value)
-            if folder.endswith("/PHASE1") and row[header["RESULT"]].value == 0:
-                dog = row[header["DOG_NAME"]].value
-                if not isinstance(dog, str) or not dog.strip():
-                    raise ValueError("Missing dog identifier")
+            if not folder.endswith("/PHASE1"):
+                continue
+            dog = row[header["DOG_NAME"]].value
+            if not isinstance(dog, str) or not dog.strip():
+                raise ValueError("Missing dog identifier")
+            dogs.add(dog)
+    finally:
+        workbook.close()
+    return dogs
+
+
+def eligible_dogs(path, excluded_dogs=()):
+    """Phase 1 失敗を条件とする対象犬を返す。除外犬の成否セルは読まない。"""
+    workbook, header, rows = read_rows(path)
+    dogs = set()
+    excluded_dogs = set(excluded_dogs)
+    try:
+        for row in rows:
+            folder = str(row[header["FOLDER_PATH"]].value)
+            if not folder.endswith("/PHASE1"):
+                continue
+            dog = row[header["DOG_NAME"]].value
+            if not isinstance(dog, str) or not dog.strip():
+                raise ValueError("Missing dog identifier")
+            # 既存の Test 犬は Phase 1 成否の読み取りも避けて封印を維持する。
+            if dog in excluded_dogs:
+                continue
+            if row[header["RESULT"]].value == 0:
                 dogs.add(dog)
     finally:
         workbook.close()
     return sorted(dogs)
 
 
-def fixed_split(dogs, path):
+def fixed_split(dogs, path, train_dogs=None, validation_dogs=None, previous_split_path=None):
     """対象犬IDだけから分割し、既存の分割を勝手に上書きしない。"""
-    if len(dogs) < 10:
-        raise ValueError("At least 10 dogs are required for the requested split")
+    if (train_dogs is None) != (validation_dogs is None):
+        raise ValueError("Train and validation dog counts must be given together")
+    if previous_split_path is not None and train_dogs is None:
+        raise ValueError("A previous split requires explicit train and validation dog counts")
+    if train_dogs is not None and (train_dogs < 1 or validation_dogs < 1):
+        raise ValueError("Train and validation groups must each contain at least one dog")
     if path.exists():
         split = json.loads(path.read_text(encoding="utf-8"))
         assigned = split["train"] + split["validation"] + split["test"]
-        if len(assigned) != len(set(assigned)) or set(assigned) != set(dogs):
-            raise ValueError("Saved split does not match eligible dogs")
+        if len(assigned) != len(set(assigned)):
+            raise ValueError("Saved split contains duplicate dogs")
+        if any(not split[group] for group in ("train", "validation", "test")):
+            raise ValueError("Saved split must contain dogs in every group")
+        if train_dogs is not None and (len(split["train"]) != train_dogs or
+                                       len(split["validation"]) != validation_dogs):
+            raise ValueError("Saved split does not match requested group sizes")
+        if previous_split_path is not None:
+            previous = json.loads(previous_split_path.read_text(encoding="utf-8"))
+            previous_dogs = previous["train"] + previous["validation"] + previous["test"]
+            if (not previous["test"] or
+                    len(previous_dogs) != len(set(previous_dogs)) or
+                    set(previous["train"] + previous["validation"]) != set(dogs)):
+                raise ValueError("Previous split does not preserve a valid test group")
+            if set(split["train"] + split["validation"]) != set(dogs):
+                raise ValueError("Saved unsealed groups do not match eligible dogs")
+            if set(split["test"]) != set(previous["test"]):
+                raise ValueError("Saved split does not preserve the previous test group")
+        elif set(split["train"] + split["validation"]) != set(dogs):
+            raise ValueError("Saved unsealed groups do not match eligible dogs")
         return split
-    shuffled = np.random.default_rng(SEED).permutation(dogs).tolist()
-    n_train, n_validation = int(len(dogs) * 0.8), int(len(dogs) * 0.1)
-    split = {"train": shuffled[:n_train], "validation": shuffled[n_train:n_train+n_validation],
-             "test": shuffled[n_train+n_validation:]}
+    if previous_split_path is not None:
+        previous = json.loads(previous_split_path.read_text(encoding="utf-8"))
+        previous_dogs = previous["train"] + previous["validation"] + previous["test"]
+        unsealed_dogs = previous["train"] + previous["validation"]
+        if (len(previous_dogs) != len(set(previous_dogs)) or
+                set(unsealed_dogs) != set(dogs)):
+            raise ValueError("Previous split does not match eligible dogs")
+        if not previous["test"]:
+            raise ValueError("Previous split has no sealed test dogs")
+        if len(previous_dogs) < 10:
+            raise ValueError("At least 10 dogs are required for the requested split")
+        if train_dogs + validation_dogs + len(previous["test"]) != len(previous_dogs):
+            raise ValueError("Requested sizes must preserve the previous test group")
+        # 既存テスト犬はそのまま固定し、残る犬だけを新しい訓練・検証群へ割り当てる。
+        shuffled = np.random.default_rng(SEED).permutation(sorted(unsealed_dogs)).tolist()
+        split = {"train": shuffled[:train_dogs],
+                 "validation": shuffled[train_dogs:train_dogs + validation_dogs],
+                 "test": previous["test"]}
+    else:
+        if len(dogs) < 10:
+            raise ValueError("At least 10 dogs are required for the requested split")
+        shuffled = np.random.default_rng(SEED).permutation(dogs).tolist()
+        n_train = train_dogs if train_dogs is not None else int(len(dogs) * 0.8)
+        n_validation = validation_dogs if validation_dogs is not None else int(len(dogs) * 0.1)
+        if n_train + n_validation >= len(dogs):
+            raise ValueError("Train and validation groups must leave at least one test dog")
+        split = {"train": shuffled[:n_train], "validation": shuffled[n_train:n_train+n_validation],
+                 "test": shuffled[n_train+n_validation:]}
     path.parent.mkdir(parents=True, exist_ok=True)
     # テスト犬の対応は別ファイルに固定し、画面や結果には表示しない。
     with path.open("x", encoding="utf-8") as handle:
@@ -167,9 +241,18 @@ def make_matrix(rows, outcomes, split):
     return x.loc[train], y.loc[train], x.loc[validation], y.loc[validation]
 
 
-def run(session_file, features, output_dir):
+def run(session_file, features, output_dir, train_dogs=None, validation_dogs=None, previous_split_path=None):
     output_dir.mkdir(parents=True, exist_ok=True)
-    split = fixed_split(eligible_dogs(session_file), output_dir / "sealed_split.json")
+    sealed_dogs = []
+    if previous_split_path is not None:
+        sealed_dogs = json.loads(previous_split_path.read_text(encoding="utf-8"))["test"]
+    elif (output_dir / "sealed_split.json").is_file():
+        # 保存済み分割で再実行するときも、Test 犬を先に除外してから対象犬を確認する。
+        sealed_dogs = json.loads((output_dir / "sealed_split.json").read_text(encoding="utf-8"))["test"]
+    if sealed_dogs and not set(sealed_dogs).issubset(phase1_dog_ids(session_file)):
+        raise ValueError("A sealed test dog is missing from the session workbook")
+    split = fixed_split(eligible_dogs(session_file, sealed_dogs), output_dir / "sealed_split.json",
+                        train_dogs, validation_dogs, previous_split_path)
     permitted = set(split["train"] + split["validation"])
     outcomes = outcomes_for_unsealed_dogs(session_file, permitted)
     rows = training_and_validation_features(features, permitted)
@@ -207,8 +290,13 @@ def main():
     parser.add_argument("--session-file", type=Path, required=True)
     parser.add_argument("--features", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--train-dogs", type=int)
+    parser.add_argument("--validation-dogs", type=int)
+    parser.add_argument("--previous-split", type=Path,
+                        help="新規分割時に維持する既存テスト犬を含む分割 JSON")
     args = parser.parse_args()
-    run(args.session_file, args.features, args.output_dir)
+    run(args.session_file, args.features, args.output_dir, args.train_dogs,
+        args.validation_dogs, args.previous_split)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from train_pre_release_annotation_logistic import (
-    SEED, eligible_dogs, fixed_split, make_matrix, outcomes_for_unsealed_dogs,
+    SEED, eligible_dogs, make_matrix, outcomes_for_unsealed_dogs, phase1_dog_ids,
     training_and_validation_features,
 )
 
@@ -73,10 +73,19 @@ def metrics(model, x, y):
 
 
 def run(session_file, features, split_path, output):
-    # 新しい分割を作ると比較条件が変わるため、既存ファイルの存在を必須にする。
+    # 分割は先に固定済みのものだけを使う。Test犬はPhase 1成否の再読も避ける。
     if not split_path.is_file():
         raise FileNotFoundError("The existing sealed split is required")
-    split = fixed_split(eligible_dogs(session_file), split_path)
+    split = json.loads(split_path.read_text(encoding="utf-8"))
+    assigned = split["train"] + split["validation"] + split["test"]
+    if (len(assigned) != len(set(assigned)) or
+            any(not split[group] for group in ("train", "validation", "test"))):
+        raise ValueError("Saved split must contain distinct dogs in every group")
+    if not set(split["test"]).issubset(phase1_dog_ids(session_file)):
+        raise ValueError("A sealed test dog is missing from the session workbook")
+    eligible_unsealed_dogs = eligible_dogs(session_file, split["test"])
+    if set(split["train"] + split["validation"]) != set(eligible_unsealed_dogs):
+        raise ValueError("Saved unsealed groups do not match eligible dogs")
     allowed = set(split["train"] + split["validation"])
     outcomes = outcomes_for_unsealed_dogs(session_file, allowed)
     rows = training_and_validation_features(features, allowed)
