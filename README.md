@@ -17,9 +17,9 @@
 | `raw_feature_*.py` | 姿勢推定モデル (FMPose3D / RTMW3D / ViTPose) からの生特徴量 |
 | `feature_model.py` | 特徴量抽出器のモデル定義 (モデル名の単一ソース) |
 | `train_pre_release_annotation_logistic.py` | 人間のデモンストレーション区間（Phase 開始〜FOOD_SEARCH_INITIATION 開始）の7統計量を使うロジスティック回帰。Phase 2・3 を犬単位で分割し、テスト犬を封印して学習・検証だけを行う。既存の Test 犬を維持した別分割（例: 17/5/3）も作成できる。設定と実行方法はスクリプト先頭を参照 |
-| `evaluate_pre_release_learning_curve.py` | Logistic Regression・Linear SVM・RBF-SVM・KNN のMacro F1と，成否ラベルを使わない独立K-meansのSilhouetteについて，固定Train犬だけの5-fold Group CVで学習犬数別に評価する。固定Validation/Testは使わず，結果を JSON に保存する。実行例はスクリプト先頭を参照 |
-| `train_annotation_demo_cooccurrence_logistic.py` | 人間のデモ区間の基礎・同時発生特徴量で Logistic Regression・Linear SVM・RBF-SVM・KNN・独立 K-means を比較（base-only / base+co-occurrence）。犬単位 17/5/3、Test は未使用。全手法・両特徴量セットのTrain-only Group CV学習曲線と、Train全体で適合したモデルの初期・更新後状態をJSONに出力。K-meansはSilhouette曲線とクラスタ指標・成否構成のみを出し、Macro F1は出力しない。詳細はスクリプト先頭を参照 |
-| `compare_pre_release_classifiers.py` | 人間のデモ区間の7統計量を使い、固定犬分割で4分類器と独立 K-means を比較。Test は未使用 |
+| `evaluate_pre_release_learning_curve.py` | Logistic Regression・PCA+Logistic Regression・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLPのMacro F1と，成否ラベルを使わない独立K-meansのSilhouetteを，固定Train犬だけの5-fold Group CVで学習犬数別に評価する。固定Validation/Testは曲線に使わず，結果をJSONに保存する。実行例はスクリプト先頭を参照 |
+| `train_annotation_demo_cooccurrence_logistic.py` | 人間のデモ区間の基礎・同時発生特徴量で8分類器（Logistic Regression・PCA+LR・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLP）と独立K-meansを比較（base-only / base+co-occurrence）。犬単位17/5/3、Testは未使用。全手法・両特徴量セットのTrain-only Group CV学習曲線、固定設定、Train fit stateをJSONに出力。K-meansはSilhouette・クラスタ指標のみで、Macro F1を出さない。詳細はスクリプト先頭を参照 |
+| `compare_pre_release_classifiers.py` | 人間のデモ区間の採用特徴列を使い、固定犬分割で8分類器と独立K-meansを比較。Train-only Z-score、設定・適合状態・警告を記録し、Testは未使用 |
 | `extract_pre_release_annotation_features.py` | Phase 1 失敗セッションの全 Phase について、人間のデモ区間（Phase 開始〜探索開始）を抽出。POINTING_TO_FOOD は除外し、同一ラベル区間の和集合時間 / デモ時間の割合と、最後の区間終了から犬の解放までの秒数を含む → `data/others/pre_release_annotation_features/` |
 | `ml_annotation.py` | 人が付けたアノテーション (ELAN の `annotation.csv`。試行 1 失敗の 36 セッション) から試行ごとの特徴量を作り，試行 2・3 の成否を機械学習で当てる (#1058)。アノテーションだけ・窓ごと (放す前・放した直後 15 秒・放した後・試行 1)・ほかのモダリティと連結・確率の平均を比べ，AUC・PR-AUC・balanced accuracy・macro F1・成功の F1 を出す → `data/others/ml_annotation/`。図と数値は `dev/ai_beamer_pptx/scripts/make_annotation_ml_figures.py` |
 | `ml_select.py` | 重要な特徴量を学習側の分割の中だけで選び (入れ子 CV)，できるだけ少ない列で試行 1 失敗の試行 2・3 の成否を当てる (cronos#3)。候補は「全部」と「結果が決まる前の窓だけ」(放す前 10 秒・放した直後 15 秒のセンサの要約＋アノテーションの放す前・直後・試行 1)。試行長だけの基準と並べ替え検定も出す → `data/others/ml_select/`。図と数値は `dev/ai_beamer_pptx/scripts/make_mlsel_figures.py` |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""固定Experiment 1分類器の犬単位Train内学習曲線を計算する。
+"""固定Experiment 1の8分類器の犬単位Train内学習曲線を計算する。
 
 実行例:
  conda run -n gpu python scripts/evaluate_pre_release_learning_curve.py \\
@@ -85,16 +85,20 @@ def run(session_file, feature_file, split_file, output):
                 x_fit.columns, x_val.columns = names, names
                 for name, prototype in candidates.items():
                     model = clone(prototype)
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("ignore", ConvergenceWarning)
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter("always", ConvergenceWarning)
                         model.fit(x_fit, y_fit)
                     train_score = f1_score(y_fit, model.predict(x_fit), labels=[0, 1], average="macro", zero_division=0)
                     validation_score = f1_score(y_val, model.predict(x_val), labels=[0, 1], average="macro", zero_division=0)
-                    records[name][fraction].append((train_score, validation_score, len(chosen), x_fit.shape[1]))
+                    estimator = model.steps[-1][1]
+                    iterations = int(np.asarray(estimator.n_iter_).max()) if hasattr(estimator, "n_iter_") else None
+                    records[name][fraction].append(
+                        (train_score, validation_score, len(chosen), x_fit.shape[1], len(caught), iterations))
                 # Experiment 1 の独立K-means曲線は成否をfitに渡さない。
                 scaler = StandardScaler().fit(x_fit)
                 train_x, validation_x = scaler.transform(x_fit), scaler.transform(x_val)
-                km = KMeans(n_clusters=2, n_init=10, random_state=SEED).fit(train_x)
+                km = KMeans(n_clusters=2, init="k-means++", n_init=10, max_iter=300,
+                            tol=1e-4, random_state=SEED, algorithm="lloyd").fit(train_x)
                 labels = km.predict(validation_x)
                 score = (float(silhouette_score(validation_x, labels))
                          if 1 < len(np.unique(labels)) < len(labels) else None)
@@ -125,7 +129,9 @@ def run(session_file, feature_file, split_file, output):
                     "train_dogs_mean": float(array[:, 2].mean()), "features_mean": float(array[:, 3].mean()),
                     "train_macro_f1_mean": float(array[:, 0].mean()), "train_macro_f1_std": float(array[:, 0].std(ddof=0)),
                     "cv_macro_f1_mean": float(array[:, 1].mean()), "cv_macro_f1_std": float(array[:, 1].std(ddof=0)),
-                    "n_fits": int(len(array))})
+                    "n_fits": int(len(array)),
+                    "convergence_warning_count": int(array[:, 4].sum()),
+                    "n_iter_mean": float(np.mean(array[:, 5])) if np.isfinite(array[:, 5]).any() else None})
     output.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
     output.write_text(text + "\n", encoding="utf-8")
