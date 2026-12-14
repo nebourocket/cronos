@@ -9,7 +9,11 @@ Phase 2・3 の
 summary.csv は全対象から既に生成済みのため、厳密な意味で特徴量抽出前の未開封データ
 ではない。学習用の観測ラベルだけから特徴量列を定め、検証のみのラベルは使わない。
 
+特徴量の定義・Experiment 1 での採否は data/feature_catalog.csv を正本とする。特徴量を追加する場合は CSV に登録したうえで、summary.csv の抽出処理も実装する。
 7種の基礎特徴量以外（窓の値、Phase、犬、セッション、探索開始時刻）は入力しない。
+人のデモ区間は Phase 開始から FOOD_SEARCH_INITIATION の開始まで。duration_fraction は
+同一 tier・ラベルの区間の和集合時間 / デモ区間長。seconds_since_last_interval_end_sec は
+同じラベルの最後の区間終了から犬の解放までの秒数。
 行動が出現しなかった値（出現回数0の列とラベル欠落）はゼロとし、それ以外の欠損は
 停止する。訓練の平均・標準偏差で Z 標準化する。学習用で全て同じ値の列は除く。正則化 C=1 と閾値0.5は事前固定し、設定探索はしない。
 実行例:
@@ -34,8 +38,48 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 SEED = 20261211
-FEATURES = ["event_count", "total_duration_sec", "mean_duration_sec", "max_duration_sec",
-            "duration_fraction", "event_rate_per_minute", "seconds_since_last_end"]
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FEATURE_CATALOG_PATH = REPO_ROOT / "data" / "feature_catalog.csv"
+
+
+def read_feature_catalog(path=FEATURE_CATALOG_PATH):
+    """Git管理する特徴量定義を読み、IDの重複と対象外ラベルを検査する。"""
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows or len({row["feature_id"] for row in rows}) != len(rows):
+        raise ValueError("Feature catalog must be nonempty and have unique feature IDs")
+    for row in rows:
+        if row["label_1"] in {"POINTING_TO_FOOD", "FOOD_SEARCH_INITIATION"} or row["label_2"] in {
+                "POINTING_TO_FOOD", "FOOD_SEARCH_INITIATION"}:
+            raise ValueError("Boundary and unannotated labels cannot be model inputs")
+        for flag in ("exp1_input", "exp2_base_input", "exp2_pair_input"):
+            if row[flag] not in {"0", "1"}:
+                raise ValueError(f"Invalid {flag} for {row['feature_id']}")
+        if row["feature_group"] not in {"annotation", "cooccurrence"}:
+            raise ValueError(f"Invalid feature group for {row['feature_id']}")
+        if row["feature_group"] == "cooccurrence" and not (row["tier_2"] and row["label_2"]):
+            raise ValueError(f"Pair feature is missing its second label: {row['feature_id']}")
+        if row["feature_group"] == "annotation" and row["exp2_pair_input"] == "1":
+            raise ValueError(f"Annotation feature cannot be an Experiment 2 pair: {row['feature_id']}")
+        if row["feature_group"] == "cooccurrence" and row["exp1_input"] == "1":
+            raise ValueError(f"Pair feature cannot be an Experiment 1 input: {row['feature_id']}")
+    return rows
+
+
+FEATURE_CATALOG = read_feature_catalog()
+EXPERIMENT_1_FEATURES = [
+    ((row["tier_1"], row["label_1"]), row["measure"])
+    for row in FEATURE_CATALOG if row["exp1_input"] == "1"
+]
+EXPERIMENT_2_BASE_FEATURES = [
+    (row["tier_1"], row["label_1"], row["measure"])
+    for row in FEATURE_CATALOG if row["exp2_base_input"] == "1"
+]
+EXPERIMENT_2_PAIR_FEATURES = [
+    ((row["tier_1"], row["label_1"]), (row["tier_2"], row["label_2"]), row["measure"])
+    for row in FEATURE_CATALOG if row["exp2_pair_input"] == "1"
+]
+FEATURES = list(dict.fromkeys(feature for _, feature in EXPERIMENT_1_FEATURES))
 
 
 def read_rows(path):
@@ -92,9 +136,10 @@ def fixed_split(dogs, path, train_dogs=None, validation_dogs=None, previous_spli
     """対象犬IDだけから分割し、既存の分割を勝手に上書きしない。"""
     if (train_dogs is None) != (validation_dogs is None):
         raise ValueError("Train and validation dog counts must be given together")
-    if previous_split_path is not None and train_dogs is None:
+    if previous_split_path is not None and (train_dogs is None or validation_dogs is None):
         raise ValueError("A previous split requires explicit train and validation dog counts")
-    if train_dogs is not None and (train_dogs < 1 or validation_dogs < 1):
+    if (train_dogs is not None and validation_dogs is not None and
+            (train_dogs < 1 or validation_dogs < 1)):
         raise ValueError("Train and validation groups must each contain at least one dog")
     if path.exists():
         split = json.loads(path.read_text(encoding="utf-8"))
@@ -121,6 +166,7 @@ def fixed_split(dogs, path, train_dogs=None, validation_dogs=None, previous_spli
             raise ValueError("Saved unsealed groups do not match eligible dogs")
         return split
     if previous_split_path is not None:
+        assert train_dogs is not None and validation_dogs is not None
         previous = json.loads(previous_split_path.read_text(encoding="utf-8"))
         previous_dogs = previous["train"] + previous["validation"] + previous["test"]
         unsealed_dogs = previous["train"] + previous["validation"]
@@ -199,6 +245,8 @@ def training_and_validation_features(path, permitted):
                 continue
             key = (row["session"], row["phase"], row["dog"])
             label = (row["tier"], row["label"])
+            if not label[1] or label[1] == "POINTING_TO_FOOD":
+                continue
             if label in rows.setdefault(key, {}):
                 raise ValueError("Duplicate tier and label in a trial")
             # 出現回数0のラベルは、平均・最大などが空欄でもゼロとして扱う。
@@ -216,7 +264,8 @@ def training_and_validation_features(path, permitted):
     return rows
 
 
-def make_matrix(rows, outcomes, split):
+def make_matrix(rows, outcomes, split, require_two_classes=True):
+    """Train内だけで列を選び、教師なしK-meansでは二値ラベル条件を課さない。"""
     if set(rows) != set(outcomes):
         raise ValueError("Feature and outcome trials do not match")
     # ファイルは全犬のラベル語彙を含むため、訓練犬で実際に出現したラベルだけを使う。
@@ -224,11 +273,17 @@ def make_matrix(rows, outcomes, split):
                      for label, values in data.items() if values["event_count"] > 0})
     if not labels:
         raise ValueError("No labels observed in training")
+    label_set = set(labels)
+    catalog_features = [
+        (label, feature) for label, feature in EXPERIMENT_1_FEATURES if label in label_set
+    ]
+    if not catalog_features:
+        raise ValueError("No experiment 1 features are registered in the catalog")
     keys = sorted(rows)
-    columns = pd.MultiIndex.from_product([labels, FEATURES], names=["tier_label", "feature"])
+    columns = pd.MultiIndex.from_tuples(catalog_features, names=["tier_label", "feature"])
     # その試行に現れなかったラベルは、出現なしとして全特徴量をゼロにする。
     absent = {feature: 0.0 for feature in FEATURES}
-    x = pd.DataFrame([[rows[key].get(label, absent)[feature] for label in labels for feature in FEATURES]
+    x = pd.DataFrame([[rows[key].get(label, absent)[feature] for label, feature in catalog_features]
                       for key in keys], index=pd.MultiIndex.from_tuples(keys), columns=columns)
     y = pd.Series([outcomes[key] for key in keys], index=x.index)
     train = x.index.get_level_values(2).isin(split["train"])
@@ -236,8 +291,9 @@ def make_matrix(rows, outcomes, split):
     # 学習時に値が全欠損または一定なら標準化・識別に寄与しない。
     informative = x.loc[train].nunique(dropna=True) > 1
     x = x.loc[:, informative]
-    if x.shape[1] == 0 or y.loc[train].nunique() != 2 or not validation.any():
-        raise ValueError("Training needs two classes and informative features; validation must be nonempty")
+    if (x.shape[1] == 0 or (require_two_classes and y.loc[train].nunique() != 2)
+            or not validation.any()):
+        raise ValueError("Training needs informative features and nonempty validation; supervised training needs two classes")
     return x.loc[train], y.loc[train], x.loc[validation], y.loc[validation]
 
 
