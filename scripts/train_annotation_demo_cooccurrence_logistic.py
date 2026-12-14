@@ -20,7 +20,7 @@ annotation.csv に記録範囲の欠損を示す情報はないため、記録�
 使わず fit し、Validation のクラスタ品質とクラスタごとの成否構成だけを記述する。
 Test の犬の特徴量・成否は読み込まず、評価もしない。
 Experiment 2 の入力列は data/feature_catalog.csv を正本とし、選ばれた feature ID は validation.json に残す。特徴量追加時は CSV と対応する抽出・計算処理を更新する。
-Train内5-fold Group CVの曲線は教師あり4手法・両特徴量セットで犬部分集合を共有する。K-meansは成否を使わず独立に犬部分集合を選び、Silhouetteだけを計算する。validation.json には固定設定、Train-only適合状態、初期値と更新後の代表パラメータを記録する。
+Train内5-fold Group CVの曲線は8つの教師あり分類器・両特徴量セットで犬部分集合を共有する。K-meansは成否を使わず独立に犬部分集合を選び、Silhouetteだけを計算する。validation.json には固定設定、Train-only適合状態、初期値と更新後の代表パラメータを記録する。
 
 実行例:
  conda run -n gpu python scripts/train_annotation_demo_cooccurrence_logistic.py \
@@ -43,15 +43,15 @@ import openpyxl
 import pandas as pd
 import sklearn
 from sklearn.base import clone
-from sklearn.cluster import KMeans, kmeans_plusplus
+from sklearn.cluster import KMeans
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import f1_score
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.utils import check_random_state
 
 from compare_pre_release_classifiers import clustering_metrics, metrics as classifier_metrics, models
+from pre_release_model_states import classifier_state, kmeans_state, model_hyperparameters
 from train_pre_release_annotation_logistic import (
     EXPERIMENT_2_BASE_FEATURES, EXPERIMENT_2_PAIR_FEATURES, FEATURE_CATALOG,
     outcomes_for_unsealed_dogs,
@@ -227,32 +227,6 @@ def silhouette_or_none(x, labels):
     return float(silhouette_score(x, labels))
 
 
-def matched_kmeans_initialization(x, fitted_model):
-    """n_init回のk-means++開始点を再現し、採用された開始点を最終重心に対応づける。"""
-    if fitted_model.init != "k-means++" or not isinstance(fitted_model.n_init, int):
-        raise ValueError("Initial-centroid tracing expects explicit k-means++ and integer n_init")
-    x_array = np.array(x, copy=True, order="C")
-    x_mean = x_array.mean(axis=0)
-    x_centered = x_array - x_mean
-    random_state = check_random_state(fitted_model.random_state)
-    for restart in range(1, fitted_model.n_init + 1):
-        initial_centers, _ = kmeans_plusplus(
-            x_centered, n_clusters=fitted_model.n_clusters, random_state=random_state)
-        initial_centers = initial_centers + x_mean
-        candidate = KMeans(
-            n_clusters=fitted_model.n_clusters, init=initial_centers, n_init=1,
-            max_iter=fitted_model.max_iter, tol=fitted_model.tol,
-            random_state=fitted_model.random_state, algorithm=fitted_model.algorithm,
-            copy_x=fitted_model.copy_x,
-        ).fit(x_array)
-        direct_error = np.max(np.abs(candidate.cluster_centers_ - fitted_model.cluster_centers_))
-        swapped_error = np.max(np.abs(candidate.cluster_centers_[::-1] - fitted_model.cluster_centers_))
-        if (np.isclose(candidate.inertia_, fitted_model.inertia_, rtol=1e-7, atol=1e-8)
-                and min(direct_error, swapped_error) <= 1e-7):
-            return restart, initial_centers
-    raise RuntimeError("Could not match the fitted K-means solution to its k-means++ start")
-
-
 def _sample_dog_subsets(train_indices, fold_dogs, groups, count, repeats, rng,
                         outcomes=None, min_samples=2):
     """指定した学習犬だけから、目的変数条件を任意で課して部分集合を選ぶ。"""
@@ -274,7 +248,7 @@ def _sample_dog_subsets(train_indices, fold_dogs, groups, count, repeats, rng,
 
 
 def grouped_learning_curve(x_train, y_train, groups, feature_sets):
-    """教師あり4手法はサンプル犬を共有し、K-meansは成否を使わず別抽出する曲線。"""
+    """教師あり8手法はサンプル犬を共有し、K-meansは成否を使わず別抽出する曲線。"""
     rng, kmeans_rng = np.random.default_rng(SEED), np.random.default_rng(SEED + 1)
     fractions = (0.25, 0.5, 0.75, 1.0)
     prototypes = models()
@@ -303,8 +277,8 @@ def grouped_learning_curve(x_train, y_train, groups, feature_sets):
                     x_validation = x_train.iloc[validation_indices][columns]
                     for method, prototype in prototypes.items():
                         model = clone(prototype)
-                        with warnings.catch_warnings():
-                            warnings.simplefilter("ignore", ConvergenceWarning)
+                        with warnings.catch_warnings(record=True) as caught:
+                            warnings.simplefilter("always", ConvergenceWarning)
                             model.fit(x_fit, y_train.iloc[indices])
                         train_score = f1_score(
                             y_train.iloc[indices], model.predict(x_fit), labels=[0, 1],
@@ -312,8 +286,10 @@ def grouped_learning_curve(x_train, y_train, groups, feature_sets):
                         validation_score = f1_score(
                             y_train.iloc[validation_indices], model.predict(x_validation),
                             labels=[0, 1], average="macro", zero_division=0)
+                        estimator = model.steps[-1][1]
+                        iterations = int(np.asarray(estimator.n_iter_).max()) if hasattr(estimator, "n_iter_") else None
                         records[feature_set][method][fraction].append(
-                            (train_score, validation_score, len(dogs), len(columns)))
+                            (train_score, validation_score, len(dogs), len(columns), len(caught), iterations))
 
                 for dogs, indices in unsupervised_samples:
                     columns = _selected_columns(x_train, candidates, indices)
@@ -355,6 +331,10 @@ def grouped_learning_curve(x_train, y_train, groups, feature_sets):
                     "train_dogs_mean": float(np.mean([value[2] for value in values])) if values else None,
                     "features_mean": float(np.mean([value[3] for value in values])) if values else None,
                 })
+                if not is_kmeans:
+                    iterations = [value[5] for value in values if value[5] is not None]
+                    rows[-1]["convergence_warning_count"] = int(sum(value[4] for value in values))
+                    rows[-1]["n_iter_mean"] = float(np.mean(iterations)) if iterations else None
             method_curves[method][feature_set] = rows
             if method == "Logistic Regression":
                 legacy_logistic_curves[feature_set] = [
@@ -447,50 +427,19 @@ def run(session_file, data_root, split_file, output_dir):
             joblib.dump(model, model_dir / "model.joblib")
             reports[key] = {
                 "input_features": len(selected),
-                "hyperparameters": model.steps[-1][1].get_params(deep=False),
+                "hyperparameters": model_hyperparameters(model),
                 "train": classifier_metrics(model, x_train[selected], y_train),
                 "validation": classifier_metrics(model, x_validation[selected], y_validation),
                 "warnings": [str(item.message) for item in caught],
             }
-            estimator = model.steps[-1][1]
-            state = {"scaler_samples": int(model.steps[0][1].n_samples_seen_),
-                     "scaler_mean_range": [float(np.min(model.steps[0][1].mean_)), float(np.max(model.steps[0][1].mean_))],
-                     "scaler_scale_range": [float(np.min(model.steps[0][1].scale_)), float(np.max(model.steps[0][1].scale_))]}
-            if hasattr(estimator, "coef_"):
-                coefs = estimator.coef_[0]
-                order = np.argsort(np.abs(coefs))[::-1][:3]
-                state["model"] = {"coefficient_l2_norm": float(np.linalg.norm(coefs)),
-                    "intercept": float(estimator.intercept_[0]),
-                    "top_features": [{"feature_id": feature_id_by_column[selected[i]], "value": float(coefs[i])} for i in order]}
-            elif hasattr(estimator, "support_vectors_"):
-                state["model"] = {"support_vector_counts": estimator.n_support_.tolist(),
-                    "dual_coefficient_abs_range": [float(np.min(np.abs(estimator.dual_coef_))), float(np.max(np.abs(estimator.dual_coef_)))],
-                    "intercept": float(estimator.intercept_[0]), "effective_gamma": float(estimator._gamma)}
-            else:
-                state["model"] = {"stored_rows": int(estimator._fit_X.shape[0]),
-                    "stored_features": int(estimator._fit_X.shape[1]), "weights": estimator.weights,
-                    "optimized_coefficients": False,
-                    "initialization": "No trainable coefficients; fit stores the Train rows."}
-            # scikit-learn 1.9.1のL-BFGS/LIBLINEAR/LIBSVM実装は係数・dual係数を0から初期化する。
-            if method == "Logistic Regression":
-                state["model"]["initialization"] = {
-                    "weights": 0.0, "intercept": 0.0, "solver_start": "L-BFGS cold start"}
-            elif method == "Linear SVM":
-                state["model"]["initialization"] = {
-                    "weights": 0.0, "intercept": 0.0, "solver_start": "LIBLINEAR zero initialization"}
-            elif method == "RBF-SVM":
-                state["model"]["initialization"] = {
-                    "dual_coefficients": 0.0, "solver_start": "LIBSVM dual optimization"}
-            if hasattr(estimator, "n_iter_"):
-                iterations = np.asarray(estimator.n_iter_)
-                state["model"]["n_iter"] = int(iterations) if iterations.ndim == 0 else iterations.tolist()
-            if method == "Linear SVM":
-                state["model"]["resolved_dual"] = (
-                    len(y_train) < len(selected) if estimator.dual == "auto" else bool(estimator.dual))
-            fitted_states[feature_set][method] = state
+            ids = [feature_id_by_column[column] for column in selected]
+            fitted_states[feature_set][method] = classifier_state(
+                method, model, ids, convergence_warning_count=len(caught))
         # K-means は結果ラベルを学習に使わず、クラスタ番号と成否の構成だけを記述する。
-        kmeans = make_pipeline(StandardScaler(),
-                               KMeans(n_clusters=2, n_init=10, random_state=SEED))
+        kmeans = make_pipeline(
+            StandardScaler(with_mean=True, with_std=True),
+            KMeans(n_clusters=2, init="k-means++", n_init=10, max_iter=300,
+                   tol=1e-4, random_state=SEED, algorithm="lloyd"))
         kmeans.fit(x_train[selected])
         key = f"{feature_set}/K-means"
         model_dir = output_dir / feature_set / "k_means"
@@ -498,48 +447,26 @@ def run(session_file, data_root, split_file, output_dir):
         joblib.dump(kmeans, model_dir / "model.joblib")
         reports[key] = {
             "input_features": len(selected),
-            "hyperparameters": kmeans.steps[-1][1].get_params(deep=False),
+            "hyperparameters": model_hyperparameters(kmeans),
             "validation": clustering_metrics(kmeans, x_validation[selected], y_validation.to_numpy()),
             "interpretation": "Unsupervised clusters; outcome composition is descriptive, not predictive.",
         }
-        km = kmeans.steps[-1][1]
-        centers = km.cluster_centers_
-        distances = np.abs(centers[1] - centers[0])
-        top = np.argsort(distances)[::-1][:3]
-        scaled_train = kmeans.steps[0][1].transform(x_train[selected])
-        initialization_restart, initial_centers = matched_kmeans_initialization(scaled_train, km)
-        direct_distance = sum(np.linalg.norm(initial_centers[i] - centers[i]) for i in range(2))
-        swapped_distance = sum(np.linalg.norm(initial_centers[i] - centers[1 - i]) for i in range(2))
-        if swapped_distance < direct_distance:
-            initial_centers = initial_centers[::-1]
-        parameter_changes = centers - initial_centers
-        change_scores = np.max(np.abs(parameter_changes), axis=0)
-        change_order = np.argsort(change_scores)[::-1][:3]
-        fitted_states[feature_set]["K-means"] = {
-            "scaler_samples": int(kmeans.steps[0][1].n_samples_seen_),
-            "scaler_mean_range": [float(np.min(kmeans.steps[0][1].mean_)), float(np.max(kmeans.steps[0][1].mean_))],
-            "scaler_scale_range": [float(np.min(kmeans.steps[0][1].scale_)), float(np.max(kmeans.steps[0][1].scale_))],
-            "model": {"inertia": float(km.inertia_), "n_iter": int(km.n_iter_),
-                "initialization": {"method": "k-means++", "restarts": int(km.n_init),
-                                   "selected_restart": initialization_restart},
-                "center_norms": [float(np.linalg.norm(center)) for center in centers],
-                "center_distance": float(np.linalg.norm(centers[0] - centers[1])),
-                "initial_to_final_parameter_changes": [
-                    {"feature_id": feature_id_by_column[selected[i]],
-                     "initial_center_0": float(initial_centers[0, i]),
-                     "final_center_0": float(centers[0, i]),
-                     "initial_center_1": float(initial_centers[1, i]),
-                     "final_center_1": float(centers[1, i]),
-                     "max_abs_change": float(change_scores[i])} for i in change_order],
-                "top_separated_centroid_coordinates": [
-                    {"feature_id": feature_id_by_column[selected[i]], "center_0": float(centers[0, i]),
-                     "center_1": float(centers[1, i]), "separation": float(distances[i])} for i in top]}}
+        fitted_states[feature_set]["K-means"] = kmeans_state(
+            kmeans, [feature_id_by_column[column] for column in selected], x_train[selected])
 
     curve_features = {"base_only": base_columns, "base_plus_cooccurrence": list(columns)}
     learning_curve = grouped_learning_curve(x_train, y_train, groups, curve_features)
     (output_dir / "learning_curve.json").write_text(
         json.dumps(learning_curve, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
         encoding="utf-8")
+
+    method_configurations = {}
+    for method in (*models(), "K-means"):
+        base = reports[f"base_only/{method}"]["hyperparameters"]
+        paired = reports[f"base_plus_cooccurrence/{method}"]["hyperparameters"]
+        if base != paired:
+            raise ValueError(f"Hyperparameters differ between feature sets for {method}")
+        method_configurations[method] = base
 
     result = {
         "experiment": "Experiment 2: human demonstration annotation co-occurrence",
@@ -550,16 +477,7 @@ def run(session_file, data_root, split_file, output_dir):
                   "validation_class_counts": {
                       str(label): int((y_validation == label).sum()) for label in (0, 1)},
                   "test_used": False},
-        "methods": {
-            "Logistic Regression": {"C": 1.0, "solver": "lbfgs", "tol": 1e-4,
-                                    "max_iter": 5000},
-            "Linear SVM": {"estimator": "LinearSVC", "C": 1.0,
-                            "loss": "squared_hinge", "max_iter": 5000},
-            "RBF-SVM": {"kernel": "rbf", "C": 1.0, "gamma": "scale"},
-            "KNN": {"n_neighbors": 5, "weights": "uniform", "p": 2},
-            "K-means": {"n_clusters": 2, "n_init": 10,
-                        "metrics": "silhouette and adjusted Rand index; no macro-F1"},
-        },
+        "methods": method_configurations,
         "scaling": "StandardScaler fit on Train only; applied unchanged to Validation",
         "input_feature_ids": input_feature_ids,
         "fitted_state": {"scope": "full Train-only models used for Validation", "feature_sets": fitted_states},

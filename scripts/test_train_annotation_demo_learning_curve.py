@@ -4,6 +4,9 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from train_annotation_demo_cooccurrence_logistic import (
     _sample_dog_subsets, grouped_learning_curve, silhouette_or_none,
@@ -53,8 +56,10 @@ class KMeansCurveTest(unittest.TestCase):
         x = pd.DataFrame({column: [0., 1., 0., 2., 1., 3., 0., 4., 1., 5.]})
         y = pd.Series([0, 1] * 5)
         groups = np.array([f"dog-{i // 2}" for i in range(10)])
-        with patch.object(StandardScaler, "transform", record_transform), patch.object(
-                KMeans, "predict", record_predict):
+        fast_models = {"Dummy": make_pipeline(StandardScaler(), DummyClassifier())}
+        with patch("train_annotation_demo_cooccurrence_logistic.models", return_value=fast_models), \
+                patch.object(StandardScaler, "transform", record_transform), patch.object(
+                    KMeans, "predict", record_predict):
             grouped_learning_curve(
                 x, y, groups, {"base_only": [column], "base_plus_cooccurrence": [column]})
 
@@ -69,9 +74,14 @@ class KMeansCurveTest(unittest.TestCase):
         x = pd.DataFrame({column: [0., 1., 0., 2., 1., 3., 0., 4., 1., 5.]})
         y = pd.Series([0, 1] * 5)
         groups = np.array([f"dog-{i // 2}" for i in range(10)])
-        result = grouped_learning_curve(x, y, groups,
-                                       {"base_only": [column], "base_plus_cooccurrence": [column]})
-        methods = {"Logistic Regression", "Linear SVM", "RBF-SVM", "KNN", "K-means"}
+        methods = {
+            "Logistic Regression", "PCA + Logistic Regression", "Linear SVM", "RBF-SVM", "KNN",
+            "Random Forest", "Extra Trees", "MLP", "K-means"}
+        fast_models = {name: make_pipeline(StandardScaler(), DummyClassifier())
+                       for name in methods if name != "K-means"}
+        with patch("train_annotation_demo_cooccurrence_logistic.models", return_value=fast_models):
+            result = grouped_learning_curve(x, y, groups,
+                                           {"base_only": [column], "base_plus_cooccurrence": [column]})
         self.assertIn("Train-only", result["experiment"])
         self.assertFalse(result["cv"]["test_used"])
         self.assertEqual(result["cv"]["train_dogs"], 5)
