@@ -19,6 +19,7 @@
 | `train_pre_release_annotation_logistic.py` | 人間のデモンストレーション区間（Phase 開始〜FOOD_SEARCH_INITIATION 開始）の7統計量を使うロジスティック回帰。Phase 2・3 を犬単位で分割し、テスト犬を封印して学習・検証だけを行う。既存の Test 犬を維持した別分割（例: 17/5/3）も作成できる。設定と実行方法はスクリプト先頭を参照 |
 | `evaluate_pre_release_learning_curve.py` | Logistic Regression・PCA+Logistic Regression・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLPのMacro F1と，成否ラベルを使わない独立K-meansのSilhouetteを，固定Train犬だけの5-fold Group CVで学習犬数別に評価する。固定Validation/Testは曲線に使わず，結果をJSONに保存する。実行例はスクリプト先頭を参照 |
 | `train_annotation_demo_cooccurrence_logistic.py` | 人間のデモ区間の基礎・同時発生特徴量で8分類器（Logistic Regression・PCA+LR・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLP）と独立K-meansを比較（base-only / base+co-occurrence）。犬単位17/5/3、Testは未使用。全手法・両特徴量セットのTrain-only Group CV学習曲線、固定設定、Train fit stateをJSONに出力。K-meansはSilhouette・クラスタ指標のみで、Macro F1を出さない。詳細はスクリプト先頭を参照 |
+| `train_annotation_demo_experiments_3_8.py` | 人間のデモ区間のアノテーションからExperiment 3–8の応答・時間パターン・時間窓特徴量を作り、9手法を固定犬分割で比較。Test犬の注釈パスと成否を読まず、Train-only前処理・GroupKFold=5学習曲線を出す。実行例: `conda run -n gpu python scripts/train_annotation_demo_experiments_3_8.py --session-file /mnt/c/cronos_data_edit/SESSION.xlsx --data-root /mnt/c/cronos_data_edit --split-file /home/lonebula/dev/cronos/data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json --output-dir /home/lonebula/dev/cronos/data/others/annotation_experiments_3_8_20261214`。出力はworktree外のgit管理外フォルダへ |
 | `compare_pre_release_classifiers.py` | 人間のデモ区間の採用特徴列を使い、固定犬分割で8分類器と独立K-meansを比較。Train-only Z-score、設定・適合状態・警告を記録し、Testは未使用 |
 | `extract_pre_release_annotation_features.py` | Phase 1 失敗セッションの全 Phase について、人間のデモ区間（Phase 開始〜探索開始）を抽出。POINTING_TO_FOOD は除外し、同一ラベル区間の和集合時間 / デモ時間の割合と、最後の区間終了から犬の解放までの秒数を含む → `data/others/pre_release_annotation_features/` |
 | `ml_annotation.py` | 人が付けたアノテーション (ELAN の `annotation.csv`。試行 1 失敗の 36 セッション) から試行ごとの特徴量を作り，試行 2・3 の成否を機械学習で当てる (#1058)。アノテーションだけ・窓ごと (放す前・放した直後 15 秒・放した後・試行 1)・ほかのモダリティと連結・確率の平均を比べ，AUC・PR-AUC・balanced accuracy・macro F1・成功の F1 を出す → `data/others/ml_annotation/`。図と数値は `dev/ai_beamer_pptx/scripts/make_annotation_ml_figures.py` |
@@ -35,7 +36,7 @@
 
 ## data/
 
-- `feature_catalog.csv` — Git 管理する特徴量定義の正本。1 行 1 特徴量で、式・単位・実験ごとの入力対象を記録する。試行ごとの測定値は含めない。特徴量を追加するときはこの CSV に行を追加し、対応する抽出・モデル処理も実装する
+- `feature_catalog.csv` — Git 管理する特徴量定義の正本。1 行 1 特徴量で、式・単位・実験ごとの入力対象を記録する。`exp1_input` / `exp2_base_input` / `exp2_pair_input` は既存の採用範囲を維持し、新しい実験は `exp3_input`〜`exp8_input` で対象列を示す。試行ごとの測定値は含めない。特徴量を追加するときはこの CSV に行を追加し、対応する抽出・モデル処理も実装する
 - `data/others/<解析名>/.../feature_definitions.csv` — 実行時に正本から選択された列を記録する生成物。git 管理外で、定義の編集元にはしない
 - `output/` — 抽出した特徴量 (parquet は git 管理外)
 - `others/` — 深層特徴量・データセットなどの作業データ (**git 管理外**)
