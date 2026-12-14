@@ -210,7 +210,10 @@ def feature_matrix(paths, outcomes, train_dogs, validation_dogs):
             matrix.loc[~train_mask], target.loc[~train_mask], matrix.columns)
 
 
-def _selected_columns(x, candidates, indices):
+def _selected_columns(x, candidates, indices, select_by_observed_labels=True):
+    if not select_by_observed_labels:
+        return [column for column in candidates
+                if x.iloc[indices][column].nunique(dropna=False) > 1]
     labels = {column[1] for column in x.columns if column[0] == "base" and
               column[2] == "event_count" and (x.iloc[indices][column] > 0).any()}
     eligible = [column for column in candidates if
@@ -247,7 +250,8 @@ def _sample_dog_subsets(train_indices, fold_dogs, groups, count, repeats, rng,
     return samples
 
 
-def grouped_learning_curve(x_train, y_train, groups, feature_sets):
+def grouped_learning_curve(x_train, y_train, groups, feature_sets,
+                           select_by_observed_labels=True):
     """教師あり8手法はサンプル犬を共有し、K-meansは成否を使わず別抽出する曲線。"""
     rng, kmeans_rng = np.random.default_rng(SEED), np.random.default_rng(SEED + 1)
     fractions = (0.25, 0.5, 0.75, 1.0)
@@ -270,7 +274,8 @@ def grouped_learning_curve(x_train, y_train, groups, feature_sets):
 
             for feature_set, candidates in feature_sets.items():
                 for dogs, indices in supervised_samples:
-                    columns = _selected_columns(x_train, candidates, indices)
+                    columns = _selected_columns(
+                        x_train, candidates, indices, select_by_observed_labels)
                     if not columns:
                         continue
                     x_fit = x_train.iloc[indices][columns]
@@ -292,7 +297,8 @@ def grouped_learning_curve(x_train, y_train, groups, feature_sets):
                             (train_score, validation_score, len(dogs), len(columns), len(caught), iterations))
 
                 for dogs, indices in unsupervised_samples:
-                    columns = _selected_columns(x_train, candidates, indices)
+                    columns = _selected_columns(
+                        x_train, candidates, indices, select_by_observed_labels)
                     if not columns:
                         continue
                     x_fit = x_train.iloc[indices][columns]
