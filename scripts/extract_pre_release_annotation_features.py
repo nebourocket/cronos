@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Phase 開始から犬を放す直前までの全アノテーション特徴量を抽出する。
+"""人間のデモンストレーション区間（Phase 開始から犬を放す時刻まで）の特徴量を抽出する。
 
 入力: SESSION.xlsx の Sheet1 と各 Phase の annotation.csv。対象は Phase 1 が失敗した
 セッションの全 Phase。tier とラベルの組を区別し、対象ファイルにある全組を出力する。
 境界は [0, FOOD_SEARCH_INITIATION の t0) で、境界をまたぐ区間は切断する。
 
+POINTING_TO_FOOD は解析対象から除く。duration_fraction は同一 tier・ラベルの
+区間の和集合時間を人間のデモンストレーション区間長で割った割合。
+seconds_since_last_interval_end_sec は同一 tier・ラベルの最後の区間終了から犬を放す時刻までの秒数。
+
 summary.csv はセッション・Phase・tier・ラベルごとに1行、windows.csv はさらに
-Phase 開始からの1秒窓ごとに1行。最後の窓は解放時刻で切る。窓数は区間が窓と
+Phase 開始からの1秒窓ごとに1行。最後の窓は犬を放す時刻で切る。窓数は区間が窓と
 正の長さで重なれば1と数え、長い区間は複数窓に現れる。点イベントは時刻を含む
 窓で数える。合計時間は区間の和集合なので、同一ラベルの重複で二重計上しない。
 行動なしの回数・時間は0、平均・最長・最終終了からの秒数は欠損。記録漏れの有無は
@@ -68,7 +72,7 @@ def label_features(events, cutoff):
         "max_duration_sec": max(durations) if count else None,
         "duration_fraction": covered / cutoff,
         "event_rate_per_minute": count * 60 / cutoff,
-        "seconds_since_last_end": cutoff - max(end for _, end in clipped) if count else None,
+        "seconds_since_last_interval_end_sec": cutoff - max(end for _, end in clipped) if count else None,
     }
     windows = []
     for index in range(math.ceil(cutoff)):
@@ -97,7 +101,8 @@ def extract(data_root: Path):
     labels = set()
     for trial in trials.to_dict("records"):
         events = read_annotations(data_root / trial["FOLDER_PATH"] / "annotation.csv")
-        labels.update((tier, label) for tier, label, _, _ in events)
+        labels.update((tier, label) for tier, label, _, _ in events
+                      if label != "POINTING_TO_FOOD")
         records.append((trial, events))
     summary_rows, window_rows = [], []
     for trial, events in records:

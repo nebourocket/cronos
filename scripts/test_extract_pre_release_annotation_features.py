@@ -12,7 +12,8 @@ class LabelFeatureTest(unittest.TestCase):
         summary, windows = label_features([(0.5, 2.8), (2.3, 4.0), (3.1, 4.0)], 3.1)
         self.assertEqual(summary["event_count"], 2)
         self.assertAlmostEqual(summary["total_duration_sec"], 2.6)
-        self.assertAlmostEqual(summary["seconds_since_last_end"], 0)
+        self.assertAlmostEqual(summary["duration_fraction"], 2.6 / 3.1)
+        self.assertAlmostEqual(summary["seconds_since_last_interval_end_sec"], 0)
         self.assertEqual([w["overlapping_event_count"] for w in windows], [1, 1, 2, 1])
         self.assertEqual(windows[-1]["window_end_sec"], 3.1)
 
@@ -25,8 +26,19 @@ class LabelFeatureTest(unittest.TestCase):
         summary, windows = label_features([], 1.5)
         self.assertEqual(summary["event_count"], 0)
         self.assertIsNone(summary["mean_duration_sec"])
-        self.assertIsNone(summary["seconds_since_last_end"])
+        self.assertEqual(summary["duration_fraction"], 0)
+        self.assertIsNone(summary["seconds_since_last_interval_end_sec"])
         self.assertEqual(len(windows), 2)
+
+    def test_pointing_label_is_excluded_from_extracted_definitions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "annotation.csv"
+            path.write_text('"TIER","",0,1,1,"POINTING_TO_FOOD"\n'
+                            '"TIER","",0,1,1,"OTHER"\n', encoding="utf-8")
+            parsed = read_annotations(path)
+            included = [(tier, label) for tier, label, _, _ in parsed
+                        if label != "POINTING_TO_FOOD"]
+            self.assertEqual(included, [("TIER", "OTHER")])
 
     def test_invalid_cutoff(self):
         with self.assertRaises(ValueError):
@@ -41,7 +53,11 @@ class LabelFeatureTest(unittest.TestCase):
 
 class ExtractionTest(TrialSelectionTest):
     def test_all_phases_and_boundary_label(self):
+        annotation = self.root / "CRONOS_SESSION/S001/PHASE2/annotation.csv"
+        with annotation.open("a", encoding="utf-8", newline="") as handle:
+            handle.write('"HUMAN","",0,1,1,"POINTING_TO_FOOD"\n')
         summary, windows = extract(self.root)
+        self.assertNotIn("POINTING_TO_FOOD", summary["label"].tolist())
         self.assertEqual(len(summary), 3)
         self.assertEqual(summary["event_count"].tolist(), [0, 0, 0])
         self.assertEqual(len(windows), 6)

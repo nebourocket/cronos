@@ -2,10 +2,10 @@
 """固定Experiment 1分類器の犬単位Train内学習曲線を計算する。
 
 実行例:
- conda run -n gpu python scripts/evaluate_pre_release_learning_curve.py \
-   --session-file /mnt/c/cronos_data_edit/SESSION.xlsx \
-   --features data/others/pre_release_annotation_features/summary.csv \
-   --split data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json \
+ conda run -n gpu python scripts/evaluate_pre_release_learning_curve.py \\
+   --session-file /mnt/c/cronos_data_edit/SESSION.xlsx \\
+   --features data/others/pre_release_annotation_features/summary.csv \\
+   --split data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json \\
    --output data/others/pre_release_annotation_logistic_17_5_3/learning_curve.json
 """
 import argparse
@@ -16,9 +16,12 @@ from pathlib import Path
 
 import numpy as np
 from sklearn.base import clone
+from sklearn.cluster import KMeans
 from sklearn.exceptions import ConvergenceWarning
-from sklearn.metrics import f1_score
+from sklearn.metrics import f1_score, silhouette_score
 from sklearn.model_selection import GroupKFold
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -47,11 +50,10 @@ def run(session_file, feature_file, split_file, output):
     keys = sorted(outcomes)
     y_all = np.asarray([outcomes[key] for key in keys], dtype=int)
     groups = np.asarray([key[2] for key in keys])
-    candidates, unavailable = models()
-    if unavailable:
-        raise RuntimeError(f"Experiment 1 models unavailable: {unavailable}")
+    candidates = models()
     rng = np.random.default_rng(SEED)
     records = {name: {fraction: [] for fraction in FRACTIONS} for name in candidates}
+    records["K-means"] = {fraction: [] for fraction in FRACTIONS}
     n_splits, subsamples = 5, 5
 
     for fold_train, fold_validation in GroupKFold(n_splits=n_splits).split(keys, y_all, groups):
@@ -79,45 +81,55 @@ def run(session_file, feature_file, split_file, output):
                 subset_rows = {key: rows[key] for key in allowed_keys}
                 subset_outcomes = {key: outcomes[key] for key in allowed_keys}
                 x_fit, y_fit, x_val, y_val = make_matrix(subset_rows, subset_outcomes, inner_split)
-                fit_names = [f"{tier}|{label}|{feature}" for (tier, label), feature in x_fit.columns]
-                val_names = fit_names
-                x_fit.columns, x_val.columns = fit_names, val_names
-
-                for name in candidates:
-                    model = clone(candidates[name])
+                names = [f"{tier}|{label}|{feature}" for (tier, label), feature in x_fit.columns]
+                x_fit.columns, x_val.columns = names, names
+                for name, prototype in candidates.items():
+                    model = clone(prototype)
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore", ConvergenceWarning)
                         model.fit(x_fit, y_fit)
                     train_score = f1_score(y_fit, model.predict(x_fit), labels=[0, 1], average="macro", zero_division=0)
                     validation_score = f1_score(y_val, model.predict(x_val), labels=[0, 1], average="macro", zero_division=0)
                     records[name][fraction].append((train_score, validation_score, len(chosen), x_fit.shape[1]))
+                # Experiment 1 の独立K-means曲線は成否をfitに渡さない。
+                scaler = StandardScaler().fit(x_fit)
+                train_x, validation_x = scaler.transform(x_fit), scaler.transform(x_val)
+                km = KMeans(n_clusters=2, n_init=10, random_state=SEED).fit(train_x)
+                labels = km.predict(validation_x)
+                score = (float(silhouette_score(validation_x, labels))
+                         if 1 < len(np.unique(labels)) < len(labels) else None)
+                records["K-means"][fraction].append((score, len(chosen), x_fit.shape[1]))
 
     result = {
         "experiment": "experiment_1_train_only_grouped_learning_curve",
         "split": {"train_dogs": len(train_dogs), "validation_used": False, "test_used": False},
-        "cv_splits": n_splits,
-        "subsamples_per_partial_fold": subsamples,
-        "metric": "macro_f1",
-        "feature_count": "Re-selected within each sampled training subset; historical undefined values are coded as zero",
+        "cv_splits": n_splits, "subsamples_per_partial_fold": subsamples,
+        "metric": "macro_f1", "feature_count": "Re-selected within each sampled training subset",
         "curves": {},
     }
     for name, fractions in records.items():
         result["curves"][name] = []
         for fraction, values in fractions.items():
-            array = np.asarray(values, dtype=float)
-            result["curves"][name].append({
-                "fraction": fraction,
-                "train_dogs_mean": float(array[:, 2].mean()),
-                "features_mean": float(array[:, 3].mean()),
-                "train_macro_f1_mean": float(array[:, 0].mean()),
-                "train_macro_f1_std": float(array[:, 0].std(ddof=0)),
-                "cv_macro_f1_mean": float(array[:, 1].mean()),
-                "cv_macro_f1_std": float(array[:, 1].std(ddof=0)),
-                "n_fits": int(len(array)),
-            })
+            if name == "K-means":
+                scores = [value[0] for value in values if value[0] is not None]
+                result["curves"][name].append({
+                    "fraction": fraction, "train_dogs_mean": float(np.mean([v[1] for v in values])),
+                    "features_mean": float(np.mean([v[2] for v in values])),
+                    "silhouette_mean": float(np.mean(scores)) if scores else None,
+                    "silhouette_std": float(np.std(scores)) if scores else None,
+                    "n_valid": len(scores), "n_fits": len(values),
+                })
+            else:
+                array = np.asarray(values, dtype=float)
+                result["curves"][name].append({"fraction": fraction,
+                    "train_dogs_mean": float(array[:, 2].mean()), "features_mean": float(array[:, 3].mean()),
+                    "train_macro_f1_mean": float(array[:, 0].mean()), "train_macro_f1_std": float(array[:, 0].std(ddof=0)),
+                    "cv_macro_f1_mean": float(array[:, 1].mean()), "cv_macro_f1_std": float(array[:, 1].std(ddof=0)),
+                    "n_fits": int(len(array))})
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
+    output.write_text(text + "\n", encoding="utf-8")
+    print(text)
 
 
 def main():
