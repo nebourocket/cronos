@@ -1,4 +1,6 @@
 """Train-only fitsから再現可能な設定と実測パラメータ状態を抽出する。"""
+import math
+
 import numpy as np
 from sklearn.cluster import KMeans, kmeans_plusplus
 from sklearn.utils import check_random_state
@@ -7,7 +9,10 @@ from sklearn.utils import check_random_state
 def _python_value(value):
     """NumPy値をJSONで記録できるPython値へ変換する。"""
     if isinstance(value, np.generic):
-        return value.item()
+        value = value.item()
+    if isinstance(value, float) and math.isnan(value):
+        # XGBoost の missing=nan（既定）は JSON に書けないため null にする。
+        return None
     if isinstance(value, tuple):
         return [_python_value(item) for item in value]
     if isinstance(value, list):
@@ -104,6 +109,19 @@ def classifier_state(method, model, feature_ids, convergence_warning_count=0):
             "mean_leaves": float(np.mean(leaves)),
             "top_feature_importances": [
                 {"feature_id": feature_ids[int(i)], "value": float(forest.feature_importances_[i])}
+                for i in order],
+        })
+    elif "lgbmclassifier" in steps or "xgbclassifier" in steps:
+        # 勾配ブースティングは木の本数と特徴量重要度（LightGBM は分割回数、XGBoost は gain）を記録する。
+        if "lgbmclassifier" in steps:
+            trees = int(estimator.booster_.num_trees())
+        else:
+            trees = int(estimator.get_booster().num_boosted_rounds())
+        order = np.argsort(estimator.feature_importances_)[::-1][:5]
+        summary.update({
+            "trees": trees,
+            "top_feature_importances": [
+                {"feature_id": feature_ids[int(i)], "value": float(estimator.feature_importances_[i])}
                 for i in order],
         })
     elif "recordingmlpclassifier" in estimator_name:
