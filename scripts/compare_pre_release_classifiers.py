@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """人間のデモンストレーション区間の7統計量を使い、固定犬分割で8分類器を比較する。
 
-分類器は Logistic Regression、PCA + Logistic Regression、Linear SVM、RBF-SVM、KNN、Random Forest、Extra Trees、MLP。K-means はラベルを
+分類器は Logistic Regression、PCA + Logistic Regression、Linear SVM、RBF-SVM、KNN、Random Forest、Extra Trees、MLP、LightGBM、XGBoost。K-means はラベルを
 学習に使わない独立クラスタリングとして扱い、分類指標は算出しない。全ての
 StandardScaler は各 fit 呼び出しの学習データだけで適合し、検証に再利用する。
 """
@@ -11,7 +11,9 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import lightgbm
 import sklearn
+import xgboost
 from sklearn.cluster import KMeans
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression
@@ -72,6 +74,15 @@ def models():
             hidden_layer_sizes=(32,), activation="relu", solver="adam", alpha=1e-4,
             learning_rate_init=1e-3, max_iter=5000, tol=1e-4,
             early_stopping=False, random_state=SEED)),
+        # 少数犬のTrainに合わせ、葉の最小標本数を5とし、木は浅く・本数は200に固定する。
+        "LightGBM": make_pipeline(scaler(), lightgbm.LGBMClassifier(
+            n_estimators=200, learning_rate=0.05, num_leaves=15, max_depth=-1,
+            min_child_samples=5, subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
+            reg_lambda=1.0, class_weight=None, random_state=SEED, n_jobs=1, verbose=-1)),
+        "XGBoost": make_pipeline(scaler(), xgboost.XGBClassifier(
+            n_estimators=200, learning_rate=0.05, max_depth=3, min_child_weight=1,
+            subsample=0.8, colsample_bytree=0.8, reg_lambda=1.0, tree_method="hist",
+            eval_metric="logloss", random_state=SEED, n_jobs=1)),
     }
 
 
@@ -127,7 +138,7 @@ def run(session_file, features, split_path, output):
     names = [f"{tier}|{label}|{feature}" for (tier, label), feature in x_train.columns]
     x_train.columns = names
     x_val.columns = names
-    result = {"seed": SEED, "software": {"scikit_learn": sklearn.__version__},
+    result = {"seed": SEED, "software": {"scikit_learn": sklearn.__version__, "lightgbm": lightgbm.__version__, "xgboost": xgboost.__version__},
               "test_evaluated": False, "test_data_used": False,
               "train_dogs": len(split["train"]), "validation_dogs": len(split["validation"]),
               "test_dogs": len(split["test"]),

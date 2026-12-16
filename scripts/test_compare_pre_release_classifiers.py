@@ -17,7 +17,7 @@ class ComparisonTest(unittest.TestCase):
         candidates = models()
         self.assertEqual(set(candidates), {
             "Logistic Regression", "PCA + Logistic Regression", "Linear SVM", "RBF-SVM", "KNN",
-            "Random Forest", "Extra Trees", "MLP"})
+            "Random Forest", "Extra Trees", "MLP", "LightGBM", "XGBoost"})
         for model in candidates.values():
             self.assertIn("standardscaler", model.named_steps)
         self.assertEqual(candidates["Linear SVM"].named_steps["linearsvc"].C, 1.0)
