@@ -12,10 +12,10 @@
 
 組 (列の出どころは ml_select.load_table と同じ．犬種・カメラは入れない)
   A_pre    アノテーション・放す前          ml_annotation の pre と pre_last
-  A_post   アノテーション・放した後        early (放した直後 15 秒) と post (放してから試行の終わりまで)
+  A_post   アノテーション・放した後        early (放してから 15 秒まで．post: 列 = 試行の終わりまでは使わない)
   S_pre    センサー・放す前                放す直前 10 秒の窓 (spre．中点で切る)
   S_post   センサー・放した後              放した直後 15 秒 (searly) と，放してから試行の終わりまで (spost．この解析で足す)
-  A_all    アノテーション全部              A_pre ＋ A_post ＋ 試行 1 のアノテーション (p1)
+  A_all    アノテーション全部              A_pre ＋ A_post (early) ＋ 試行 1 のアノテーション (p1)
   S_all    センサー全部                    S_pre ＋ S_post ＋ 試行全体のセンサーの特徴量 (全モダリティ)
   both     両方                            A_all ＋ S_all
   参考: A_early・S_early (放した直後 15 秒だけ．結果が決まる前なので試行長が入らない)
@@ -110,9 +110,9 @@ def set_columns(mod_of: dict[str, str], name: str) -> list[str]:
     s_early = [c for c in mod_of if c.startswith("searly:")]
     s_post = [c for c in mod_of if c.startswith("spost:")]
     s_trial = [c for c in mod_of if mod_of[c] not in ("annotation", "meta", "sensor_early", "sensor_post")]
-    a_all = ann["pre"] + ann["early"] + ann["post"] + ann["p1"]
+    a_all = ann["pre"] + ann["early"] + ann["p1"]
     s_all = s_pre + s_early + s_post + s_trial
-    return {"A_pre": ann["pre"], "A_post": ann["early"] + ann["post"], "S_pre": s_pre, "S_post": s_early + s_post,
+    return {"A_pre": ann["pre"], "A_post": ann["early"], "S_pre": s_pre, "S_post": s_early + s_post,
             "A_all": a_all, "S_all": s_all, "both": a_all + s_all, "A_early": ann["early"], "S_early": s_early}[name]
 
 
