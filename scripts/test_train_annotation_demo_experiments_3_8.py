@@ -40,7 +40,7 @@ class AnnotationExperiment38Test(unittest.TestCase):
             ("DOG_GAZE", "LOOKING_AT_PARTICIPANT", 10.0, 10.0),
             ("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 10.0, 10.1),
         ]
-        window = window_features(events, 10.0)
+        window = window_features(events, (0.0, 10.0))
         self.assertEqual(window["E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|5s_total_duration_sec"], 4.0)
         self.assertEqual(window["E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|5s_duration_fraction"], 0.8)
         self.assertEqual(window["E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|5s_event_count"], 2.0)
@@ -66,7 +66,7 @@ class AnnotationExperiment38Test(unittest.TestCase):
         left, right = E2_PAIRS[0]
         events = [(left[0], left[1], 0.0, 1.0), (left[0], left[1], 2.0, 3.0),
                   (right[0], right[1], 4.0, 4.2), (right[0], right[1], 5.0, 5.2),
-                  ("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 10.0, 10.1)]
+                  ("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 10.0, 10.0)]
         features, _, _ = experiment_features(events)
         forward = f"E6|pair|{left[0]}|{left[1]}|{right[0]}|{right[1]}|count_per_minute"
         reverse = f"E6|pair|{right[0]}|{right[1]}|{left[0]}|{left[1]}|count_per_minute"
@@ -127,7 +127,7 @@ class AnnotationExperiment38Test(unittest.TestCase):
     def test_window_shorter_than_requested_uses_observed_length(self):
         events = [(GAZE[0], GAZE[1], 0.0, 2.0),
                   ("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 2.0, 2.1)]
-        features = window_features(events, 2.0)
+        features = window_features(events, (0.0, 2.0))
         self.assertEqual(features["E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|5s_duration_fraction"], 1.0)
         self.assertEqual(features["E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|5s_event_rate_per_minute"], 30.0)
         self.assertEqual(features["E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|5s_event_count"], 1.0)

@@ -42,7 +42,7 @@ def extract(data_root: Path) -> pd.DataFrame:
         duration = float(trial["duration_sec"])
         for tier, label in sorted(labels):
             selected = [(start, end) for t, l, start, end in events if (t, l) == (tier, label)]
-            summary, _ = label_features(selected, duration)
+            summary, _ = label_features(selected, 0.0, duration)
             identity = {"session": trial["session"], "phase": trial["phase"], "dog": trial["dog"],
                         "tier": tier, "label": label, "label_present": bool(label),
                         "release_onset_sec": trial["onset_sec"], "trial_end_sec": duration}

@@ -3,22 +3,26 @@
 
 入力: SESSION.xlsx の Sheet1 と各 Phase の annotation.csv。対象は Phase 1 が失敗した
 セッションの全 Phase。tier とラベルの組を区別し、対象ファイルにある全組を出力する。
-境界は [0, FOOD_SEARCH_INITIATION の t0) で、境界をまたぐ区間は切断する。
+区間は --window (annotation_windows.py: 1-1 は [0, 放す時刻)、1-2 は [0, 放す時刻+15)、
+1-3 は [t0, t0+15)) で決め、境界をまたぐ区間は切断する。放す時刻は FSI の中点 (cronos#7)。
 
 POINTING_TO_FOOD は解析対象から除く。duration_fraction は同一 tier・ラベルの
-区間の和集合時間を人間のデモンストレーション区間長で割った割合。
-seconds_since_last_interval_end_sec は同一 tier・ラベルの最後の区間終了から犬を放す時刻までの秒数。
+区間の和集合時間を窓の長さで割った割合。
+seconds_since_last_interval_end_sec は同一 tier・ラベルの最後の区間終了から窓の終わりまでの秒数。
 
 summary.csv はセッション・Phase・tier・ラベルごとに1行、windows.csv はさらに
-Phase 開始からの1秒窓ごとに1行。最後の窓は犬を放す時刻で切る。窓数は区間が窓と
+窓の開始からの1秒窓ごとに1行。最後の窓は窓の終わりで切る。窓数は区間が窓と
 正の長さで重なれば1と数え、長い区間は複数窓に現れる。点イベントは時刻を含む
 窓で数える。合計時間は区間の和集合なので、同一ラベルの重複で二重計上しない。
 行動なしの回数・時間は0、平均・最長・最終終了からの秒数は欠損。記録漏れの有無は
 CSV の形式から判定できない。ラベル空欄の区間は推測せず空欄のまま別組として出力し、
-label_present で識別する。起点ラベルも出力するが、開始時刻で切るため通常は0。
+label_present で識別する。
+起点ラベルも出力する (1-1 は中点で切るため 0 とは限らない)。
+release_onset_sec 列は名前を残し、窓の終わりを入れる。summary.csv の window_start_sec /
+window_end_sec が窓。windows.csv では 1 秒窓がこの 2 列を使うため、窓は analysis_window_*_sec。
 
 実行例:
- python scripts/extract_pre_release_annotation_features.py --data-root /mnt/c/cronos_data_edit --output-dir data/others/pre_release_annotation_features
+ python scripts/extract_pre_release_annotation_features.py --data-root /mnt/c/cronos_data_edit --output-dir data/others/pre_release_annotation_features --window 1-1
 """
 import argparse
 import csv
@@ -27,6 +31,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from annotation_windows import WINDOW_NAMES, clip_to_window, onset_and_release, window_bounds
 from gee_trial_duration_by_search_onset import load_trials
 
 
@@ -57,12 +62,13 @@ def union_duration(intervals):
     return sum(end - start for start, end in merged)
 
 
-def label_features(events, cutoff):
-    """半開区間 [0, cutoff) 内の基礎特徴量と窓ごとの出現回数を返す。"""
-    if not math.isfinite(cutoff) or cutoff <= 0:
-        raise ValueError("Release onset must be positive and finite")
-    clipped = [(start, min(end, cutoff)) for start, end in events if start < cutoff]
-    durations = [end - start for start, end in clipped]
+def label_features(events, start, end):
+    """半開区間 [start, end) 内の基礎特徴量と、窓の開始からの1秒窓ごとの出現回数を返す。"""
+    if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end <= start:
+        raise ValueError("Window must satisfy 0 <= start < end and be finite")
+    length = end - start
+    clipped = [c for c in (clip_to_window(s, e, start, end) for s, e in events) if c]
+    durations = [e - s for s, e in clipped]
     covered = union_duration(clipped)
     count = len(clipped)
     summary = {
@@ -70,25 +76,25 @@ def label_features(events, cutoff):
         "total_duration_sec": covered,
         "mean_duration_sec": sum(durations) / count if count else None,
         "max_duration_sec": max(durations) if count else None,
-        "duration_fraction": covered / cutoff,
-        "event_rate_per_minute": count * 60 / cutoff,
-        "seconds_since_last_interval_end_sec": cutoff - max(end for _, end in clipped) if count else None,
+        "duration_fraction": covered / length,
+        "event_rate_per_minute": count * 60 / length,
+        "seconds_since_last_interval_end_sec": end - max(e for _, e in clipped) if count else None,
     }
     windows = []
-    for index in range(math.ceil(cutoff)):
-        window_start, window_end = float(index), min(index + 1.0, cutoff)
+    for index in range(math.ceil(length)):
+        window_start, window_end = start + index, min(start + index + 1.0, end)
         # 点イベントは窓の左端を含み右端を含まない。区間は正の重なりのみ数える。
         window_count = sum(
-            (window_start <= start < window_end) if start == end
-            else (start < window_end and end > window_start)
-            for start, end in clipped
+            (window_start <= s < window_end) if s == e
+            else (s < window_end and e > window_start)
+            for s, e in clipped
         )
         windows.append({"window_start_sec": window_start, "window_end_sec": window_end,
                         "overlapping_event_count": window_count})
     return summary, windows
 
 
-def extract(data_root: Path):
+def extract(data_root: Path, window: str = "1-1"):
     trials = load_trials(data_root)
     sheet = pd.read_excel(data_root / "SESSION.xlsx", sheet_name="Sheet1")
     sheet["phase"] = sheet["FOLDER_PATH"].astype(str).str.extract(r"/(PHASE[123])$")
@@ -106,14 +112,18 @@ def extract(data_root: Path):
         records.append((trial, events))
     summary_rows, window_rows = [], []
     for trial, events in records:
+        onset_start, release_mid = onset_and_release(events)
+        start, end = window_bounds(onset_start, release_mid, window)
         for tier, label in sorted(labels):
-            selected = [(start, end) for t, l, start, end in events if (t, l) == (tier, label)]
-            summary, windows = label_features(selected, float(trial["onset_sec"]))
+            selected = [(ev_start, ev_end) for ev_tier, ev_label, ev_start, ev_end in events
+                        if (ev_tier, ev_label) == (tier, label)]
+            summary, windows = label_features(selected, start, end)
             identity = {"session": trial["session"], "phase": trial["phase"], "dog": trial["dog"],
                         "tier": tier, "label": label, "label_present": bool(label),
-                        "release_onset_sec": trial["onset_sec"]}
-            summary_rows.append({**identity, **summary})
-            window_rows.extend({**identity, **window} for window in windows)
+                        "release_onset_sec": release_mid}
+            summary_rows.append({**identity, "window_start_sec": start, "window_end_sec": end, **summary})
+            window_rows.extend({**identity, "analysis_window_start_sec": start,
+                                "analysis_window_end_sec": end, **w} for w in windows)
     return pd.DataFrame(summary_rows), pd.DataFrame(window_rows)
 
 
@@ -121,8 +131,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--window", choices=WINDOW_NAMES, default="1-1")
     args = parser.parse_args()
-    summary, windows = extract(args.data_root)
+    summary, windows = extract(args.data_root, args.window)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     summary.to_csv(args.output_dir / "summary.csv", index=False)
     windows.to_csv(args.output_dir / "windows.csv", index=False)

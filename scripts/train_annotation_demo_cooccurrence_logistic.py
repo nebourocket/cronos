@@ -27,7 +27,10 @@ Train内5-fold Group CVの曲線は8つの教師あり分類器・両特徴量�
    --session-file /mnt/c/cronos_data_edit/SESSION.xlsx \
    --data-root /mnt/c/cronos_data_edit \
    --split-file /home/lonebula/dev/cronos/data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json \
-   --output-dir /home/lonebula/dev/cronos/data/others/annotation_demo_cooccurrence_logistic
+   --output-dir /home/lonebula/dev/cronos/data/others/annotation_demo_cooccurrence_logistic \
+   --window 1-1
+
+--window は特徴量を取る区間 (annotation_windows.py: 1-1, 1-2, 1-3)。
 """
 import argparse
 import csv
@@ -50,6 +53,7 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from annotation_windows import WINDOW_NAMES, clip_to_window, onset_and_release, window_bounds
 from compare_pre_release_classifiers import clustering_metrics, metrics as classifier_metrics, models
 from pre_release_model_states import classifier_state, kmeans_state, model_hyperparameters
 from train_pre_release_annotation_logistic import (
@@ -126,21 +130,18 @@ def union_duration(intervals):
     return sum(end - start for start, end in merged)
 
 
-def trial_features(events):
-    """探索開始ラベルで区切り、常に定義できる基礎量と共起量を返す。"""
-    onset_rows = [event for event in events if event[1] == "FOOD_SEARCH_INITIATION"]
-    if not onset_rows:
-        raise ValueError("FOOD_SEARCH_INITIATION is missing")
-    cutoff = min(event[2] for event in onset_rows)
-    if cutoff <= 0 or not math.isfinite(cutoff):
-        raise ValueError("FOOD_SEARCH_INITIATION must be positive and finite")
+def trial_features(events, window="1-1"):
+    """窓 (annotation_windows.py) で区切り、常に定義できる基礎量と共起量を返す。"""
+    window_start, window_end = window_bounds(*onset_and_release(events), window)
+    length = window_end - window_start
 
     grouped = {}
     for tier, label, start, end in events:
-        if label in EXCLUDED_LABELS or start >= cutoff:
+        if label in EXCLUDED_LABELS:
             continue
-        key = (tier, label)
-        grouped.setdefault(key, []).append((start, min(end, cutoff)))
+        clipped = clip_to_window(start, end, window_start, window_end)
+        if clipped:
+            grouped.setdefault((tier, label), []).append(clipped)
 
     values = {}
     for key, intervals in grouped.items():
@@ -149,8 +150,8 @@ def trial_features(events):
         for name, value in {
             "event_count": count,
             "total_duration_sec": covered,
-            "duration_fraction": covered / cutoff,
-            "event_rate_per_minute": count * 60 / cutoff,
+            "duration_fraction": covered / length,
+            "event_rate_per_minute": count * 60 / length,
         }.items():
             values[("base", key, name)] = float(value)
 
@@ -170,13 +171,13 @@ def trial_features(events):
                                       (a0 == a1 and b0 == b1 and a0 == b0))
         overlap = union_duration(overlap_intervals)
         values[("pair", (left, right), "concurrent_present")] = float(overlap > 0 or point_overlap)
-        values[("pair", (left, right), "overlap_fraction")] = overlap / cutoff
+        values[("pair", (left, right), "overlap_fraction")] = overlap / length
     return values
 
 
-def feature_matrix(paths, outcomes, train_dogs, validation_dogs):
+def feature_matrix(paths, outcomes, train_dogs, validation_dogs, window="1-1"):
     """Train で見えたラベルだけを列にし、Test 犬は処理しない。"""
-    trial_values = {key: trial_features(read_events(path)) for key, path in paths.items()}
+    trial_values = {key: trial_features(read_events(path), window) for key, path in paths.items()}
     if set(trial_values) != set(outcomes):
         raise ValueError("Feature and outcome trials do not match")
     train_keys = sorted(key for key in outcomes if key[2] in train_dogs)
@@ -363,7 +364,7 @@ def grouped_learning_curve(x_train, y_train, groups, feature_sets,
     }
 
 
-def run(session_file, data_root, split_file, output_dir):
+def run(session_file, data_root, split_file, output_dir, window="1-1"):
     split = load_split(split_file)
     train_dogs, validation_dogs = set(split["train"]), set(split["validation"])
     permitted = train_dogs | validation_dogs
@@ -373,7 +374,7 @@ def run(session_file, data_root, split_file, output_dir):
         raise ValueError(f"Outcome dogs do not match the fixed Train/Validation split: {sorted(observed_dogs ^ permitted)}")
     paths = annotation_paths(session_file, data_root, permitted, set(outcomes))
     x_train, y_train, x_validation, y_validation, columns = feature_matrix(
-        paths, outcomes, train_dogs, validation_dogs)
+        paths, outcomes, train_dogs, validation_dogs, window)
     if set(x_train.index.get_level_values("dog")) != train_dogs:
         raise ValueError("Observed Train dog IDs do not match the fixed split")
     if set(x_validation.index.get_level_values("dog")) != validation_dogs:
@@ -476,6 +477,7 @@ def run(session_file, data_root, split_file, output_dir):
 
     result = {
         "experiment": "Experiment 2: human demonstration annotation co-occurrence",
+        "window": window,
         "software": {"scikit_learn": sklearn.__version__},
         "split": {"train_dogs": len(train_dogs), "validation_dogs": len(validation_dogs),
                   "test_dogs": len(split["test"]), "train_trials": len(y_train),
@@ -500,8 +502,9 @@ def main():
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--split-file", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--window", choices=WINDOW_NAMES, default="1-1")
     args = parser.parse_args()
-    run(args.session_file, args.data_root, args.split_file, args.output_dir)
+    run(args.session_file, args.data_root, args.split_file, args.output_dir, args.window)
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@
 | `train_annotation_demo_cooccurrence_logistic.py` | 人間のデモ区間の基礎・同時発生特徴量で8分類器（Logistic Regression・PCA+LR・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLP・LightGBM・XGBoost）と独立K-meansを比較（base-only / base+co-occurrence）。犬単位17/5/3、Testは未使用。全手法・両特徴量セットのTrain-only Group CV学習曲線、固定設定、Train fit stateをJSONに出力。K-meansはSilhouette・クラスタ指標のみで、Macro F1を出さない。詳細はスクリプト先頭を参照 |
 | `train_annotation_demo_experiments_3_8.py` | 人間のデモ区間のアノテーションからExperiment 3–8の応答・時間パターン・時間窓特徴量を作り、9手法を固定犬分割で比較。Test犬の注釈パスと成否を読まず、Train-only前処理・GroupKFold=5学習曲線を出す。実行例: `conda run -n gpu python scripts/train_annotation_demo_experiments_3_8.py --session-file /mnt/c/cronos_data_edit/SESSION.xlsx --data-root /mnt/c/cronos_data_edit --split-file /home/lonebula/dev/cronos/data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json --output-dir /home/lonebula/dev/cronos/data/others/annotation_experiments_3_8_20261214`。出力はworktree外のgit管理外フォルダへ |
 | `compare_pre_release_classifiers.py` | 人間のデモ区間の採用特徴列を使い、固定犬分割で8分類器と独立K-meansを比較。Train-only Z-score、設定・適合状態・警告を記録し、Testは未使用 |
-| `extract_pre_release_annotation_features.py` | Phase 1 失敗セッションの全 Phase について、人間のデモ区間（Phase 開始〜探索開始）を抽出。POINTING_TO_FOOD は除外し、同一ラベル区間の和集合時間 / デモ時間の割合と、最後の区間終了から犬の解放までの秒数を含む → `data/others/pre_release_annotation_features/` |
+| `extract_pre_release_annotation_features.py` | Phase 1 失敗セッションの全 Phase について、人間のデモ区間を `--window` (1-1 / 1-2 / 1-3。既定 1-1 = Phase 開始〜放す時刻) で抽出。POINTING_TO_FOOD は除外し、同一ラベル区間の和集合時間 / 窓の長さの割合と、最後の区間終了から窓の終わりまでの秒数を含む。`release_onset_sec` は放す時刻（中点） → `data/others/pre_release_annotation_features_<窓>/` |
 | `extract_annotation_whole_trial_features.py` | Phase 1 失敗セッションの全 Phase について、試行全体（Phase 開始〜DURATION_SEC）のアノテーションから基礎特徴量を抽出（RQ1 用）。区間の終わりだけを試行長に変えた以外は `extract_pre_release_annotation_features.py` と同じ → `data/others/annotation_whole_trial_features/summary.csv`。固定分割の比較は `compare_pre_release_classifiers.py`・`evaluate_pre_release_learning_curve.py` に同じ入力を渡す（出力: `data/others/annotation_whole_trial_rq1/`） |
 | `ml_annotation.py` | 人が付けたアノテーション (ELAN の `annotation.csv`。試行 1 失敗の 36 セッション) から試行ごとの特徴量を作り，試行 2・3 の成否を機械学習で当てる (#1058)。アノテーションだけ・窓ごと (放す前・放した直後 15 秒・放した後・試行 1)・ほかのモダリティと連結・確率の平均を比べ，AUC・PR-AUC・balanced accuracy・macro F1・成功の F1 を出す → `data/others/ml_annotation/`。図と数値は `dev/ai_beamer_pptx/scripts/make_annotation_ml_figures.py` |
 | `ml_select.py` | 重要な特徴量を学習側の分割の中だけで選び (入れ子 CV)，できるだけ少ない列で試行 1 失敗の試行 2・3 の成否を当てる (cronos#3)。候補は「全部」と「結果が決まる前の窓だけ」(放す前 10 秒・放した直後 15 秒のセンサの要約＋アノテーションの放す前・直後・試行 1)。試行長だけの基準と並べ替え検定も出す → `data/others/ml_select/`。図と数値は `dev/ai_beamer_pptx/scripts/make_mlsel_figures.py` |
@@ -34,6 +34,8 @@
 | `test_*.py` | 各抽出器のテスト |
 | `format_script.py` | 統合レポート Markdown の整形 |
 | `weights/` / `.env` | モデルの重み・API キー (**git 管理外**。スクリプトと同じ場所から読む) |
+
+実験 1〜8 の特徴量 (`extract_pre_release_annotation_features.py`・`train_annotation_demo_cooccurrence_logistic.py`・`train_annotation_demo_experiments_3_8.py`) は `--window` で特徴量を取る区間を切り替えられる。定義は `scripts/annotation_windows.py` だけにあり，t0 は FOOD_SEARCH_INITIATION の開始，放す時刻は cronos#7 の定義 (t0 + t1) / 2。`1-1` (既定) は [0, 放す時刻)，`1-2` は [0, 放す時刻 + 15 秒)，`1-3` は [t0, t0 + 15 秒)。実験 8 (最後の 5・10・15 秒) は窓の終わりから遡り，窓の開始より前には行かない。例: `python scripts/extract_pre_release_annotation_features.py --data-root /mnt/c/cronos_data_edit --output-dir data/others/pre_release_annotation_features_1-3 --window 1-3`。
 
 ## data/
 
