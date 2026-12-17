@@ -8,7 +8,7 @@ TrainだけのGroupKFold=5学習曲線を出し、K-meansは成否を使わずSi
 E3/E4はcue終了からresponse開始まで0–5秒を対象にし、cue順の最初の未使用responseを
 一対一対応する。E5は発話イベントを分母にした時間的パターンで、因果的中断を意味しない。
 E6はE2の13対を両方向に数え、同じresponseが複数cueに数えられる。E7のエントロピーは
-7ラベルのイベント数比率をlog(7)で正規化する。E8は解放直前5/10/15秒を時刻0で切り詰め、
+7ラベルのイベント数比率をlog(7)で正規化する。E8は窓の終わり直前5/10/15秒を窓の開始で切り詰め、
 各区間を観測窓にclipし、率・割合を実際の観測窓長で正規化する。
 
 再実行例:
@@ -16,17 +16,20 @@ E6はE2の13対を両方向に数え、同じresponseが複数cueに数えられ
    --session-file /mnt/c/cronos_data_edit/SESSION.xlsx \\
    --data-root /mnt/c/cronos_data_edit \\
    --split-file /home/lonebula/dev/cronos/data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json \\
-   --output-dir /home/lonebula/dev/cronos/data/others/annotation_experiments_3_8_20261214
+   --output-dir /home/lonebula/dev/cronos/data/others/annotation_experiments_3_8_20261214 \
+   --window 1-1
+
+--window は特徴量を取る区間 (annotation_windows.py: 1-1, 1-2, 1-3)。
 """
 import argparse
 import json
-import math
 import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import sklearn  # pyright: ignore[reportMissingImports]
+from annotation_windows import WINDOW_NAMES, onset_and_release, window_bounds
 from compare_pre_release_classifiers import metrics, models
 from pre_release_model_states import (classifier_state, kmeans_state,
                                       model_hyperparameters)
@@ -105,15 +108,11 @@ def _pair_cooccurrence(left_intervals, right_intervals, duration):
     return float(overlap > 0 or point_overlap), overlap / duration if duration > 0 else 0.0
 
 
-def experiment_features(events):
-    """E3–E7の特徴量を、試行の解放前デモ区間だけから算出する。"""
-    onset_rows = [event for event in events if event[1] == "FOOD_SEARCH_INITIATION"]
-    if not onset_rows:
-        raise ValueError("FOOD_SEARCH_INITIATION is missing")
-    cutoff = min(event[2] for event in onset_rows)
-    if not math.isfinite(cutoff) or cutoff <= 0:
-        raise ValueError("FOOD_SEARCH_INITIATION must be positive and finite")
-    grouped = _intervals(events, 0.0, cutoff)
+def experiment_features(events, window="1-1"):
+    """E3–E7の特徴量を、指定した窓 (annotation_windows.py) の区間だけから算出する。"""
+    window_start, window_end = window_bounds(*onset_and_release(events), window)
+    length = window_end - window_start
+    grouped = _intervals(events, window_start, window_end)
     values = {}
     def put(experiment, key, value):
         values[f"E{experiment}|{key}"] = float(value)
@@ -143,11 +142,11 @@ def experiment_features(events):
                         for b_start, _ in grouped.get(second, [])
                         if 0 <= b_start - a_end <= 5.0)
             key = f"pair|{first[0]}|{first[1]}|{second[0]}|{second[1]}|count_per_minute"
-            values[f"E6|{key}"] = float(count * 60 / cutoff)
+            values[f"E6|{key}"] = float(count * 60 / length)
 
     def fraction(label):
         intervals = grouped.get(label, [])
-        return union_duration(intervals) / cutoff
+        return union_duration(intervals) / length
     values["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|dog_gaze_food_minus_without_food_duration_fraction"] = float(fraction(GAZE_FOOD) - fraction(GAZE))
     values["E7|annotation|HUMAN_VOCALIZATION|SPEAKING_TO_DOG|targeted_minus_other_speech_duration_fraction"] = float(fraction(TARGETED) - fraction(OTHER_SPEECH))
     counts = np.asarray([len(grouped.get(label, [])) for label in LABELS], dtype=float)
@@ -157,14 +156,15 @@ def experiment_features(events):
         proportions = counts[counts > 0] / counts.sum()
         entropy = float(-np.sum(proportions * np.log(proportions)) / np.log(len(LABELS)))
     values["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|normalized_event_count_entropy_7_labels"] = float(entropy)
-    return values, cutoff, grouped
+    return values, (window_start, window_end), grouped
 
 
-def window_features(events, cutoff):
-    """E8で解放直前5/10/15秒のE2共起特徴量を実観測窓長で正規化する。"""
+def window_features(events, window_bounds_sec):
+    """E8で窓の終わり直前5/10/15秒のE2共起特徴量を実観測窓長で正規化する。"""
+    window_start, cutoff = window_bounds_sec
     result = {}
     for seconds in WINDOWS:
-        start = max(0.0, cutoff - seconds)
+        start = max(window_start, cutoff - seconds)
         observed_length = cutoff - start
         grouped = _intervals(events, start, cutoff)
         for label in LABELS:
@@ -185,10 +185,10 @@ def window_features(events, cutoff):
     return result
 
 
-def trial_features(events):
+def trial_features(events, window="1-1"):
     """E3–E8の固定長特徴量を返す。E8の共起ペアはE2の13対に限定する。"""
-    values, cutoff, grouped = experiment_features(events)
-    values.update(window_features(events, cutoff))
+    values, bounds, grouped = experiment_features(events, window)
+    values.update(window_features(events, bounds))
     return values
 
 
@@ -197,9 +197,9 @@ def _columns_for_experiment(experiment):
     return [row["feature_id"] for row in FEATURE_CATALOG if row.get(f"exp{experiment}_input") == "1"]
 
 
-def feature_matrix(paths, outcomes, train_dogs, validation_dogs):
+def feature_matrix(paths, outcomes, train_dogs, validation_dogs, window="1-1"):
     """Train/Validationの許可された注釈だけを読む。Test犬のパスは受け取らない。"""
-    values = {key: trial_features(read_events(path)) for key, path in paths.items()}
+    values = {key: trial_features(read_events(path), window) for key, path in paths.items()}
     if set(values) != set(outcomes):
         raise ValueError("Feature and outcome trials do not match")
     keys = sorted(values)
@@ -238,7 +238,7 @@ def kmeans_validation_metrics(model, x_validation):
     return {"silhouette": silhouette_or_none(scaled, clusterer.predict(scaled))}
 
 
-def run(session_file, data_root, split_file, output_dir):
+def run(session_file, data_root, split_file, output_dir, window="1-1"):
     """既存分割のTrain/Validationだけを対象にモデル・曲線を作成する。"""
     split = load_split(split_file)
     train_dogs, validation_dogs = set(split["train"]), set(split["validation"])
@@ -248,7 +248,7 @@ def run(session_file, data_root, split_file, output_dir):
         raise ValueError("Outcome dogs do not match the fixed Train/Validation split")
     # annotation_pathsのpermittedにTestを含めないため、Testの試行ID/パスを探索しない。
     paths = annotation_paths(session_file, data_root, permitted, set(outcomes))
-    matrices = feature_matrix(paths, outcomes, train_dogs, validation_dogs)
+    matrices = feature_matrix(paths, outcomes, train_dogs, validation_dogs, window)
     output_dir.mkdir(parents=True, exist_ok=True)
     experiments = {}
     for experiment, (x_train, y_train, x_validation, y_validation, _, catalog_rows) in matrices.items():
@@ -294,7 +294,7 @@ def run(session_file, data_root, split_file, output_dir):
             "split": {"train_dogs": len(train_dogs), "validation_dogs": len(validation_dogs),
                       "test_dogs": len(split["test"]), "train_trials": len(y_train),
                       "validation_trials": len(y_validation), "test_used": False}}
-    result = {"experiment": "Annotation demo Experiments 3-8", "software": {"scikit_learn": sklearn.__version__},
+    result = {"experiment": "Annotation demo Experiments 3-8", "window": window, "software": {"scikit_learn": sklearn.__version__},
               "scaling": "StandardScaler fit on Train only; applied unchanged to Validation",
               "test_data_used": False, "experiments": experiments}
     (output_dir / "validation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
@@ -306,8 +306,9 @@ def main():
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--split-file", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--window", choices=WINDOW_NAMES, default="1-1")
     args = parser.parse_args()
-    run(args.session_file, args.data_root, args.split_file, args.output_dir)
+    run(args.session_file, args.data_root, args.split_file, args.output_dir, args.window)
 
 
 if __name__ == "__main__":

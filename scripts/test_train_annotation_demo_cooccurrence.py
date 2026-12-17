@@ -9,7 +9,7 @@ class DemoFeatureTest(unittest.TestCase):
         events = [
             ("human", "GESTURE", 0.0, 2.0),
             ("human", "GESTURE", 1.0, 3.0),
-            ("human", "FOOD_SEARCH_INITIATION", 10.0, 11.0),
+            ("human", "FOOD_SEARCH_INITIATION", 10.0, 10.0),
         ]
         features = trial_features(events)
         self.assertAlmostEqual(features[("base", ("human", "GESTURE"), "duration_fraction")], 0.3)
@@ -18,7 +18,7 @@ class DemoFeatureTest(unittest.TestCase):
         events = [
             ("human", "POINTING_TO_FOOD", 1.0, 2.0),
             ("human", "GESTURE", 3.0, 4.0),
-            ("human", "FOOD_SEARCH_INITIATION", 10.0, 11.0),
+            ("human", "FOOD_SEARCH_INITIATION", 10.0, 10.0),
         ]
         features = trial_features(events)
         self.assertTrue(all("POINTING_TO_FOOD" not in str(key) for key in features))
