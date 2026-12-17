@@ -261,7 +261,11 @@ def run(session_file, data_root, split_file, output_dir, window="1-1"):
                         in selected or ("base", (row["tier_1"], row["label_1"]),
                                         row["measure"]) in selected]
         if not selected:
-            raise ValueError(f"No informative Train features for Experiment {experiment}")
+            # 窓が短く Train で値が変わる特徴量が残らない実験は評価不能として記録し、次の実験へ進む。
+            experiments[str(experiment)] = {"status": "not_evaluable",
+                                            "reason": "No informative Train features in this window",
+                                            "input_feature_ids": []}
+            continue
         reports, states, configurations = {}, {}, {}
         for method, model in models().items():
             with warnings.catch_warnings(record=True) as caught:
