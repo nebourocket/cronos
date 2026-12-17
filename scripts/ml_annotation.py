@@ -335,7 +335,8 @@ def main() -> None:
     a.to_csv(OUT / "events.csv", index=False)
     t = build_features(a)
     t.to_csv(OUT / "features.csv", index=False)
-    ann_cols = [c for c in t.columns if ":" in c]
+    # 機械学習の入力は放す前と放してから EARLY 秒までの窓だけ (2026-12-17 ユーザー指定)．放した後 (post:) は入れない
+    ann_cols = [c for c in t.columns if ":" in c and not c.startswith("post:")]
     print("試行", len(t), "アノテーションの特徴量", len(ann_cols), flush=True)
 
     # 主解析: 試行 1 失敗のセッションの試行 2・3
@@ -366,7 +367,6 @@ def main() -> None:
         "アノテーション（全部）": ann_cols,
         "アノテーション（放す前）": gcols["pre"] + ["meta:phase3"],
         f"アノテーション（放した直後 {EARLY:g} 秒）": gcols["early"] + ["meta:phase3"],
-        "アノテーション（放した後）": gcols["post"] + ["meta:phase3"],
         "アノテーション（試行 1）": gcols["p1"] + ["meta:phase3"],
         "アノテーション（放す前＋直後＋試行 1）": gcols["pre"] + gcols["early"] + gcols["p1"] + ["meta:phase3"],
     }
