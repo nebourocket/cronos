@@ -54,6 +54,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from annotation_windows import WINDOW_NAMES, clip_to_window, onset_and_release, window_bounds
+from extract_pre_release_annotation_features import label_features
 from compare_pre_release_classifiers import clustering_metrics, metrics as classifier_metrics, models
 from pre_release_model_states import classifier_state, kmeans_state, model_hyperparameters
 from train_pre_release_annotation_logistic import (
@@ -136,9 +137,11 @@ def trial_features(events, window="1-1"):
     length = window_end - window_start
 
     grouped = {}
+    raw = {}
     for tier, label, start, end in events:
         if label in EXCLUDED_LABELS:
             continue
+        raw.setdefault((tier, label), []).append((start, end))
         clipped = clip_to_window(start, end, window_start, window_end)
         if clipped:
             grouped.setdefault((tier, label), []).append(clipped)
@@ -152,6 +155,8 @@ def trial_features(events, window="1-1"):
             "total_duration_sec": covered,
             "duration_fraction": covered / length,
             "event_rate_per_minute": count * 60 / length,
+            # 1 秒窓のうち，そのラベルの区間と重なる窓の割合（抽出スクリプトと同じ窓の切り方）
+            "overlap_window_fraction": label_features(raw[key], window_start, window_end)[0]["overlap_window_fraction"],
         }.items():
             values[("base", key, name)] = float(value)
 
