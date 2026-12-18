@@ -71,15 +71,6 @@ def label_features(events, start, end):
     durations = [e - s for s, e in clipped]
     covered = union_duration(clipped)
     count = len(clipped)
-    summary = {
-        "event_count": count,
-        "total_duration_sec": covered,
-        "mean_duration_sec": sum(durations) / count if count else None,
-        "max_duration_sec": max(durations) if count else None,
-        "duration_fraction": covered / length,
-        "event_rate_per_minute": count * 60 / length,
-        "seconds_since_last_interval_end_sec": end - max(e for _, e in clipped) if count else None,
-    }
     windows = []
     for index in range(math.ceil(length)):
         window_start, window_end = start + index, min(start + index + 1.0, end)
@@ -91,6 +82,17 @@ def label_features(events, start, end):
         )
         windows.append({"window_start_sec": window_start, "window_end_sec": window_end,
                         "overlapping_event_count": window_count})
+    summary = {
+        "event_count": count,
+        "total_duration_sec": covered,
+        "mean_duration_sec": sum(durations) / count if count else None,
+        "max_duration_sec": max(durations) if count else None,
+        "duration_fraction": covered / length,
+        "event_rate_per_minute": count * 60 / length,
+        "seconds_since_last_interval_end_sec": end - max(e for _, e in clipped) if count else None,
+        # 1 秒窓のうち，そのラベルの区間と重なる窓の割合（窓の数で割るので試行の長さに比例しない）
+        "overlap_window_fraction": sum(w["overlapping_event_count"] > 0 for w in windows) / len(windows),
+    }
     return summary, windows
 
 
