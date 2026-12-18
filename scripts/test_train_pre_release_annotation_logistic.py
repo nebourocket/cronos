@@ -71,9 +71,9 @@ class LogisticSplitTest(unittest.TestCase):
                          validation_only_label: {f: (1.0 if index == 2 else 0.0) for f in FEATURES}}
         x_train, y_train, x_val, y_val = make_matrix(rows, dict(zip(keys, [0, 1, 1])),
                                                     {"train": ["t1", "t2"], "validation": ["v"], "test": []})
-        self.assertEqual(x_train.shape, (2, 7))
+        self.assertEqual(x_train.shape, (2, 8))  # 基礎の指標は 8 種（重なる窓の割合を含む）
         self.assertTrue(all(label == seen_label for label, feature in x_train.columns))
-        self.assertEqual(x_val.shape, (1, 7))
+        self.assertEqual(x_val.shape, (1, 8))
         self.assertEqual(y_train.tolist(), [0, 1])
         self.assertEqual(y_val.tolist(), [1])
 
