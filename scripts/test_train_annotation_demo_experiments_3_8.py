@@ -78,6 +78,16 @@ class AnnotationExperiment38Test(unittest.TestCase):
         events = [("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 10.0, 10.1)]
         features, _, _ = experiment_features(events)
         self.assertEqual(features["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|normalized_event_count_entropy_7_labels"], 0)
+        self.assertEqual(features["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|no_event_indicator_7_labels"], 1.0)
+
+    def test_e7_no_event_indicator_separates_single_label_from_no_events(self):
+        events = [("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 10.0, 10.1)]
+        features, _, _ = experiment_features(events)
+        self.assertEqual(features["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|no_event_indicator_7_labels"], 1.0)
+        events = [("DOG_GAZE", "LOOKING_AT_PARTICIPANT", 1.0, 2.0),
+                  ("HUMAN_VOCALIZATION", "FOOD_SEARCH_INITIATION", 10.0, 10.1)]
+        features, _, _ = experiment_features(events)
+        self.assertEqual(features["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|no_event_indicator_7_labels"], 0.0)
 
     def test_catalog_membership_matches_extracted_feature_ids(self):
         events = [("HUMAN_VOCALIZATION", "SPEAKING_TO_DOG", 1.0, 2.0),

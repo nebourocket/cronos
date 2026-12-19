@@ -156,6 +156,8 @@ def experiment_features(events, window="1-1"):
         proportions = counts[counts > 0] / counts.sum()
         entropy = float(-np.sum(proportions * np.log(proportions)) / np.log(len(LABELS)))
     values["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|normalized_event_count_entropy_7_labels"] = float(entropy)
+    # エントロピー 0 は「イベントなし」と「1 ラベルだけ」の両方に出るため，区別用の指標を別に持つ
+    values["E7|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|no_event_indicator_7_labels"] = float(counts.sum() == 0)
     return values, (window_start, window_end), grouped
 
 
