@@ -4,7 +4,7 @@
 録音（ファイル）ごとに，区間長・閾値・ラベルの組で次を出す:
   - active_ratio : 確率が閾値を超えた区間の割合（区間数で平均）
   - bouts_per_min: 超えた状態の始まり（連続区間の先頭）の数 / 録音の分
-録音単位の要約（中央値・四分位）と，基準（区間長 5.0 秒・閾値 0.5）との
+録音単位の要約（中央値・四分位）と，基準（AST の公開実装規定値 10.24 秒・閾値 0.5）との
 スピアマン順位相関（録音の並びが基準と同じに保たれるか）を書く。
 
 出力: summary.csv（1 行 = 区間長 × 閾値 × ラベル）と per_file.csv（1 行 = 録音 × 区間長 × 閾値 × ラベル）
@@ -23,7 +23,7 @@ from scipy.stats import spearmanr
 LABELS = ("Speech", "Dog", "Bark", "Laughter")
 THRESHOLDS = (0.1, 0.2, 0.3, 0.5, 0.7)
 SEGMENTS = (5.0, 10.24)
-BASELINE = (5.0, 0.5)
+BASELINE = (10.24, 0.5)
 
 
 def per_file(df: pd.DataFrame) -> pd.DataFrame:

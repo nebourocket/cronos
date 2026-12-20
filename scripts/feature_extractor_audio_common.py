@@ -189,7 +189,8 @@ class AudioConfig:
 
     max_audio_seconds_for_models: float | None = None
     min_model_chunk_valid_fraction: float = 0.80
-    classifier_segment_seconds: float = 5.0
+    emotion_segment_seconds: float = 5.0  # 感情分類の窓長 [秒]
+    event_segment_seconds: float = 10.24  # AST の音イベント分類。開発者公開実装の規定入力長 [秒]
     event_probability_threshold: float = 0.5
 
     use_opensmile: bool = True
@@ -4177,7 +4178,7 @@ def extract_one(path: Path, config: AudioConfig, modality: AudioModality) -> tup
             _release_gpu_cache()
             features.update(classifier_features(
                 voice_x, record.sample_rate, config.emotion_model,
-                f"{prefix}__emotion", config.classifier_segment_seconds,
+                f"{prefix}__emotion", config.emotion_segment_seconds,
                 config.max_audio_seconds_for_models, config.event_probability_threshold, config, x_valid_mask,
             ))
     if feature_valid and modality.enable_event:
@@ -4185,7 +4186,7 @@ def extract_one(path: Path, config: AudioConfig, modality: AudioModality) -> tup
             _release_gpu_cache()
             features.update(classifier_features(
                 voice_x, record.sample_rate, config.event_model,
-                f"{prefix}__event", config.classifier_segment_seconds,
+                f"{prefix}__event", config.event_segment_seconds,
                 config.max_audio_seconds_for_models, config.event_probability_threshold, config, x_valid_mask,
             ))
 
@@ -4287,12 +4288,14 @@ def run_self_test() -> None:
         target_sr=16000, frame_ms=25.0, hop_ms=10.0, n_fft=1024, n_mels=64, n_mfcc=13,
         mono_strategy="mean", whisper_model=None, ssl_model=None, speaker_model=None, emotion_model=None,
         event_model=None, pyannote_model=None, hf_token=None, f0_min_hz=None, f0_max_hz=None, f0_frame_ms=80.0, f0_hop_ms=10.0,
-        max_audio_seconds_for_models=None, classifier_segment_seconds=5.0, event_prob_threshold=0.5,
+        max_audio_seconds_for_models=None, emotion_segment_seconds=5.0, event_segment_seconds=10.24, event_prob_threshold=0.5,
         save_long_form=False, no_cpp=False, no_native_acoustic=False, device="cpu", no_fp16=True, gpu_batch_size=1, workers=1,
         max_interpolation_gap_sec=0.05, min_model_chunk_valid_fraction=0.8, min_frame_valid_fraction=0.8, hash_inputs=False, save_parquet=False
     ), SELF_TEST_MODALITY
     )
     assert cfg.f0_frame_ms == 80.0
+    assert cfg.emotion_segment_seconds == 5.0
+    assert cfg.event_segment_seconds == 10.24
     print("SELF-TEST PASSED")
 
 
@@ -4670,6 +4673,8 @@ def validate_config(config: AudioConfig, modality: AudioModality) -> AudioConfig
         raise ValueError("max_interpolation_gap_sec must be >= 0")
     if not (0.0 < config.min_model_chunk_valid_fraction <= 1.0):
         raise ValueError("min_model_chunk_valid_fraction must be in (0, 1]")
+    if config.emotion_segment_seconds <= 0 or config.event_segment_seconds <= 0:
+        raise ValueError("Classifier segment lengths must be positive")
     if config.f0_min_hz <= 0 or config.f0_max_hz <= config.f0_min_hz:
         raise ValueError("Invalid F0 range")
     if config.f0_frame_ms <= 0 or config.f0_hop_ms <= 0 or config.f0_hop_ms > config.f0_frame_ms:
@@ -4722,7 +4727,8 @@ def build_config(args: argparse.Namespace, modality: AudioModality) -> AudioConf
         f0_frame_ms=max(2.0, float(args.f0_frame_ms)),
         f0_hop_ms=max(1.0, float(args.f0_hop_ms)),
         max_audio_seconds_for_models=args.max_audio_seconds_for_models,
-        classifier_segment_seconds=args.classifier_segment_seconds,
+        emotion_segment_seconds=args.emotion_segment_seconds,
+        event_segment_seconds=args.event_segment_seconds,
         event_probability_threshold=args.event_prob_threshold,
         save_long_form=args.save_long_form,
         compute_multimic_features=False,
@@ -4761,7 +4767,10 @@ def main(modality: AudioModality) -> None:
     parser.add_argument("--f0-max-hz", type=float, default=None, help="F0推定上限Hz。省略時はmodality既定値を使用する。")
     parser.add_argument("--f0-hop-ms", type=float, default=10.0, help="F0推定専用hop長ms。")
     parser.add_argument("--max-audio-seconds-for-models", type=float, default=None)
-    parser.add_argument("--classifier-segment-seconds", type=float, default=5.0)
+    parser.add_argument("--emotion-segment-seconds", type=float, default=5.0,
+                        help="感情分類の区間長 [秒]。既定は5秒。")
+    parser.add_argument("--event-segment-seconds", type=float, default=10.24,
+                        help="音イベント分類（AST）の区間長 [秒]。既定はAST公開実装の入力長10.24秒。")
     parser.add_argument("--whisper-model", default=None)
     parser.add_argument("--ssl-model", default=None)
     parser.add_argument("--speaker-model", default=None)
