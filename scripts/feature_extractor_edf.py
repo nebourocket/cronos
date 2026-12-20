@@ -67,8 +67,9 @@ OUTPUT_DIR = Path(r"C:/dev/cronos/data/output")
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "data" / "output"
 
 # ECG
-ECG_CLEAN_LOW_HZ = 0.5
-ECG_CLEAN_HIGH_HZ = 40.0
+# 波形帯域は scripts/ecg_band_selection.py で選んだ (見逃し・余分検出率、R 波 SNR、拍形の歪み)。
+ECG_CLEAN_LOW_HZ = 1.0
+ECG_CLEAN_HIGH_HZ = 60.0
 ECG_QRS_LOW_HZ = 5.0
 ECG_QRS_HIGH_HZ = 35.0
 
