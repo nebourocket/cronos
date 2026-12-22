@@ -71,6 +71,18 @@ class WindowFeatureTest(unittest.TestCase):
         key5 = "E8|annotation|DOG_GAZE|LOOKING_AT_PARTICIPANT|15s_total_duration_sec"
         self.assertAlmostEqual(experiment_features(self.EVENTS, "1-3")[key5], 7.0)
 
+    def test_experiments_9_follow_window(self):
+        events = [
+            ("HUMAN_DOG_INTERACTION", "PRESENTING_FOOD", 8.0, 9.0),
+            ("DOG_GAZE", "LOOKING_AT_PARTICIPANT_WITH_FOOD", 9.0, 10.0),
+            ("HUMAN", "FOOD_SEARCH_INITIATION", 10.0, 11.0),
+        ]
+        key = ("E9|pair|HUMAN_DOG_INTERACTION|PRESENTING_FOOD|DOG_GAZE|"
+               "LOOKING_AT_PARTICIPANT_WITH_FOOD|conditional_transition_rate")
+        self.assertEqual(experiment_features(events, "1-1")[key], 1.0)
+        self.assertEqual(experiment_features(events, "1-2")[key], 1.0)
+        self.assertEqual(experiment_features(events, "1-3")[key], 0.0)
+
     def test_extract_summary_end_for_1_3(self):
         start, end = window_bounds(10.0, 10.5, "1-3")
         summary, windows = label_features([(9.0, 12.0), (20.0, 30.0)], start, end)
