@@ -1,4 +1,4 @@
-"""実験 1〜8 の入力列すべてについて、Train 内の Mann-Whitney U 検定（両側）を行う。
+"""実験 1〜9 の入力列すべてについて、Train 内の Mann-Whitney U 検定（両側）を行う。
 
 Validation と Test は使わない。各実験の入力列は、その実験の学習と同じ行列作成関数で作り、
 学習と同じく Train で値が変わる列だけを検定する。p 値は列ごと、q 値（Benjamini-Hochberg）は
@@ -35,7 +35,7 @@ from train_pre_release_annotation_logistic import FEATURE_CATALOG  # noqa: E402
 
 COLUMNS = ["experiment", "kind", "label_a", "label_b", "measure", "measure_ja", "unit",
            "median_success", "median_failure", "U", "p", "q_bh"]
-EXPERIMENTS = tuple(range(1, 9))
+EXPERIMENTS = tuple(range(1, 10))
 SUMMARY_COLUMNS = ["experiment", "columns_tested", "p_below_0_05", "q_below_0_05",
                    "min_p_kind", "min_p_label_a", "min_p_label_b", "min_p_measure",
                    "min_p_measure_ja", "min_p_unit", "min_p", "min_p_q"]
@@ -122,8 +122,8 @@ def experiment1_columns(existing_csv):
     return table
 
 
-def experiments_2_to_8(session_file, data_root, split_file, window):
-    """実験 2〜8 の Train 試行だけを読み、実験と同じ行列作成関数で入力列を作る。"""
+def experiments_2_to_9(session_file, data_root, split_file, window):
+    """実験 2〜9 の Train 試行だけを読み、実験と同じ行列作成関数で入力列を作る。"""
     split = e2.load_split(split_file)
     train_dogs, validation_dogs = set(split["train"]), set(split["validation"])
     permitted = train_dogs  # Validation と Test の成否・注釈は読まない
@@ -137,7 +137,7 @@ def experiments_2_to_8(session_file, data_root, split_file, window):
     tables.append(test_columns(2, x_train, y_train))
 
     matrices = e38.feature_matrix(paths, outcomes, train_dogs, validation_dogs, window)
-    for experiment in range(3, 9):
+    for experiment in range(3, 10):
         x_train, y_train = matrices[experiment][0], matrices[experiment][1]
         tables.append(test_columns(experiment, x_train, y_train))
     return pd.concat(tables, ignore_index=True)
@@ -179,7 +179,7 @@ def main():
     args = parser.parse_args()
 
     table = pd.concat([experiment1_columns(args.experiment1_csv),
-                       experiments_2_to_8(args.session_file, args.data_root, args.split_file, args.window)],
+                       experiments_2_to_9(args.session_file, args.data_root, args.split_file, args.window)],
                       ignore_index=True)
     table = table.sort_values(["experiment", "p"]).reset_index(drop=True)
     args.output_dir.mkdir(parents=True, exist_ok=True)

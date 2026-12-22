@@ -1,4 +1,4 @@
-"""実験 1〜8 の入力列の Train 内 Mann-Whitney 検定のテスト。"""
+"""実験 1〜9 の入力列の Train 内 Mann-Whitney 検定のテスト。"""
 import sys
 import tempfile
 import unittest
@@ -32,6 +32,8 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
         self.assertEqual(info["overlap_window_fraction"], ("重なる窓の割合", "割合"))
         self.assertEqual(info["response_count"], ("反応数", "回"))
         self.assertEqual(info["latency_iqr_sec"], ("遅延四分位範囲", "秒"))
+        self.assertEqual(info["conditional_transition_rate"], ("条件付き遷移率", "割合（1超あり）"))
+        self.assertEqual(info["conditional_cooccurrence_ratio"], ("条件付き同時発生割合", "割合（0–1）"))
         for measure, (measure_ja, unit) in info.items():
             self.assertTrue(measure_ja, measure)
             self.assertTrue(unit, measure)
@@ -181,7 +183,7 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mw.experiment1_columns(csv)
 
-    def test_experiments_2_to_8_reads_only_train_dogs(self):
+    def test_experiments_2_to_9_reads_only_train_dogs(self):
         split = {"train": ["D0", "D1"], "validation": ["V0"], "test": ["T0"]}
         outcomes = {("S", "P", "D0"): 1, ("S", "P", "D1"): 0}
         columns = pd.Index([("base", ("T1", "L1"), "event_count")])
@@ -210,7 +212,7 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
             calls["e38_validation"] = set(validation_dogs)
             return {
                 experiment: (x_train, y_train, None, None, columns, [])
-                for experiment in range(3, 9)
+                for experiment in range(3, 10)
             }
 
         with patch.object(mw.e2, "load_split", return_value=split), \
@@ -218,7 +220,7 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
                 patch.object(mw.e2, "annotation_paths", side_effect=fake_paths), \
                 patch.object(mw.e2, "feature_matrix", side_effect=fake_e2_matrix), \
                 patch.object(mw.e38, "feature_matrix", side_effect=fake_e38_matrix):
-            table = mw.experiments_2_to_8("SESSION.xlsx", Path("/data"), Path("split.json"), "1-1")
+            table = mw.experiments_2_to_9("SESSION.xlsx", Path("/data"), Path("split.json"), "1-1")
 
         self.assertEqual(calls["outcome_dogs"], {"D0", "D1"})
         self.assertEqual(calls["path_dogs"], {"D0", "D1"})
@@ -228,7 +230,7 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
         self.assertEqual(calls["e2_train"], {"D0", "D1"})
         self.assertEqual(calls["e38_outcomes"], set(outcomes))
         self.assertEqual(calls["e38_train"], {"D0", "D1"})
-        self.assertEqual(set(table["experiment"]), set(range(2, 9)))
+        self.assertEqual(set(table["experiment"]), set(range(2, 10)))
         for experiment, group in table.groupby("experiment"):
             self.assertEqual(len(group), 1, experiment)
             self.assertEqual(group.iloc[0]["measure"], "event_count")
@@ -261,11 +263,13 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
         self.assertAlmostEqual(summary.loc[1, "min_p_q"], 0.06)
         self.assertEqual(summary.loc[2, "columns_tested"], 1)
         self.assertEqual(summary.loc[2, "p_below_0_05"], 0)
-        self.assertEqual(list(summary.index), list(range(1, 9)))
+        self.assertEqual(list(summary.index), list(range(1, 10)))
         self.assertEqual(summary.loc[3, "columns_tested"], 0)
         self.assertEqual(summary.loc[3, "p_below_0_05"], 0)
         self.assertEqual(summary.loc[3, "q_below_0_05"], 0)
         self.assertTrue(pd.isna(summary.loc[3, "min_p"]))
+        self.assertEqual(summary.loc[9, "columns_tested"], 0)
+        self.assertTrue(pd.isna(summary.loc[9, "min_p"]))
 
 
 if __name__ == "__main__":

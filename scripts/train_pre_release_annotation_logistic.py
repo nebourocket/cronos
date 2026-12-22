@@ -52,7 +52,7 @@ def read_feature_catalog(path=FEATURE_CATALOG_PATH):
         if row["label_1"] in {"POINTING_TO_FOOD", "FOOD_SEARCH_INITIATION"} or row["label_2"] in {
                 "POINTING_TO_FOOD", "FOOD_SEARCH_INITIATION"}:
             raise ValueError("Boundary and unannotated labels cannot be model inputs")
-        for flag in ("exp1_input", "exp2_base_input", "exp2_pair_input"):
+        for flag in ("exp1_input", "exp2_base_input", "exp2_pair_input", "exp9_input"):
             if row[flag] not in {"0", "1"}:
                 raise ValueError(f"Invalid {flag} for {row['feature_id']}")
         if row["feature_group"] not in {"annotation", "cooccurrence"}:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""アノテーション由来の特徴量を使う Experiment 3–8 を学習・検証する。
+"""アノテーション由来の特徴量を使う Experiment 3–9 を学習・検証する。
 
 入力は対象試行の annotation.csv のみ。SESSION.xlsx は Phase 1 失敗セッションの特定と
 成否・試行IDの解決に限る。固定犬分割は17/5/3で、Testの犬の結果・注釈パス・注釈内容は
@@ -16,7 +16,7 @@ E6はE2の13対を両方向に数え、同じresponseが複数cueに数えられ
    --session-file /mnt/c/cronos_data_edit/SESSION.xlsx \\
    --data-root /mnt/c/cronos_data_edit \\
    --split-file /home/lonebula/dev/cronos/data/others/pre_release_annotation_logistic_17_5_3/sealed_split.json \\
-   --output-dir /home/lonebula/dev/cronos/data/others/annotation_experiments_3_8_20261214 \
+   --output-dir /home/lonebula/dev/cronos/data/others/annotation_experiments_3_9_20261222 \
    --window 1-1
 
 --window は特徴量を取る区間 (annotation_windows.py: 1-1, 1-2, 1-3)。
@@ -39,7 +39,8 @@ from sklearn.pipeline import make_pipeline  # type: ignore
 from sklearn.preprocessing import StandardScaler  # type: ignore
 from train_annotation_demo_cooccurrence_logistic import (
     EXCLUDED_LABELS, SEED, annotation_paths, grouped_learning_curve,
-    load_split, read_events, silhouette_or_none, union_duration)
+    load_split, read_events, silhouette_or_none,
+    trial_features as cooccurrence_trial_features, union_duration)
 from train_pre_release_annotation_logistic import (FEATURE_CATALOG,
                                                    outcomes_for_unsealed_dogs)
 
@@ -187,10 +188,71 @@ def window_features(events, window_bounds_sec):
     return result
 
 
+def _conditional_transition_rate(cue_intervals, response_intervals, max_lag=5.0):
+    """cue終了後0–5秒以内に始まるresponseとの順序対数 ÷ cue区間数。
+
+    cueがない試行は0。同じresponseが複数cueに対応すると1を超え得る。
+    """
+    if not cue_intervals:
+        return 0.0
+    pair_count = sum(
+        1 for _, cue_end in cue_intervals
+        for response_start, _ in response_intervals
+        if 0.0 <= response_start - cue_end <= max_lag
+    )
+    return pair_count / len(cue_intervals)
+
+
+def _conditional_cooccurrence_ratio(cue_intervals, response_intervals):
+    """cueとresponseの重なり和集合時間 ÷ response和集合時間。分母0は0。"""
+    response_duration = union_duration(response_intervals)
+    if response_duration == 0:
+        return 0.0
+    overlap_intervals = []
+    for cue_start, cue_end in cue_intervals:
+        for response_start, response_end in response_intervals:
+            start, end = max(cue_start, response_start), min(cue_end, response_end)
+            if start < end:
+                overlap_intervals.append((start, end))
+    return union_duration(overlap_intervals) / response_duration
+
+
+def experiment9_features(events, window="1-1"):
+    """E9の39列を、E2と同じ窓切り詰めで欠損ラベルを0として返す。"""
+    cooccurrence_values = cooccurrence_trial_features(events, window)
+    window_start, window_end = window_bounds(*onset_and_release(events), window)
+    grouped = _intervals(events, window_start, window_end)
+    values = {}
+    for row in FEATURE_CATALOG:
+        if row.get("exp9_input") != "1":
+            continue
+        feature_id, measure = row["feature_id"], row["measure"]
+        if row["feature_group"] == "annotation":
+            key = ("base", (row["tier_1"], row["label_1"]), measure)
+            value = cooccurrence_values.get(key, 0.0)
+        elif measure == "overlap_fraction":
+            first = (row["tier_1"], row["label_1"])
+            second = (row["tier_2"], row["label_2"])
+            key = ("pair", tuple(sorted((first, second))), measure)
+            value = cooccurrence_values.get(key, 0.0)
+        elif measure in {"conditional_transition_rate", "conditional_cooccurrence_ratio"}:
+            cue = (row["tier_1"], row["label_1"])
+            response = (row["tier_2"], row["label_2"])
+            if measure == "conditional_transition_rate":
+                value = _conditional_transition_rate(grouped.get(cue, []), grouped.get(response, []))
+            else:
+                value = _conditional_cooccurrence_ratio(grouped.get(cue, []), grouped.get(response, []))
+        else:
+            raise ValueError(f"Unsupported Experiment 9 measure: {measure}")
+        values[f"E9|{feature_id}"] = float(value)
+    return values
+
+
 def trial_features(events, window="1-1"):
-    """E3–E8の固定長特徴量を返す。E8の共起ペアはE2の13対に限定する。"""
+    """E3–E9の固定長特徴量を返す。E8の共起ペアはE2の13対に限定する。"""
     values, bounds, grouped = experiment_features(events, window)
     values.update(window_features(events, bounds))
+    values.update(experiment9_features(events, window))
     return values
 
 
@@ -207,7 +269,7 @@ def feature_matrix(paths, outcomes, train_dogs, validation_dogs, window="1-1"):
     keys = sorted(values)
     by_id = {row["feature_id"]: row for row in FEATURE_CATALOG}
     matrices = {}
-    for experiment in range(3, 9):
+    for experiment in range(3, 10):
         feature_ids = _columns_for_experiment(experiment)
         if not feature_ids:
             raise ValueError(f"No catalog features for Experiment {experiment}")
@@ -300,7 +362,7 @@ def run(session_file, data_root, split_file, output_dir, window="1-1"):
             "split": {"train_dogs": len(train_dogs), "validation_dogs": len(validation_dogs),
                       "test_dogs": len(split["test"]), "train_trials": len(y_train),
                       "validation_trials": len(y_validation), "test_used": False}}
-    result = {"experiment": "Annotation demo Experiments 3-8", "window": window, "software": {"scikit_learn": sklearn.__version__},
+    result = {"experiment": "Annotation demo Experiments 3-9", "window": window, "software": {"scikit_learn": sklearn.__version__},
               "scaling": "StandardScaler fit on Train only; applied unchanged to Validation",
               "test_data_used": False, "experiments": experiments}
     (output_dir / "validation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")

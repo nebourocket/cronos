@@ -20,6 +20,13 @@ class LogisticSplitTest(unittest.TestCase):
         self.assertTrue(EXPERIMENT_1_FEATURES)
         self.assertTrue(EXPERIMENT_2_BASE_FEATURES)
         self.assertTrue(EXPERIMENT_2_PAIR_FEATURES)
+        self.assertEqual(sum(row["exp9_input"] == "1" for row in FEATURE_CATALOG), 39)
+        self.assertEqual({row["measure"] for row in FEATURE_CATALOG
+                          if row["exp9_input"] == "1"} - {
+                              "event_count", "total_duration_sec", "duration_fraction",
+                              "event_rate_per_minute", "overlap_window_fraction",
+                              "overlap_fraction"},
+                         {"conditional_transition_rate", "conditional_cooccurrence_ratio"})
         self.assertEqual(len(FEATURES), len(set(FEATURES)))
         self.assertFalse(any(row["label_1"] in {"POINTING_TO_FOOD", "FOOD_SEARCH_INITIATION"}
                              or row["label_2"] in {"POINTING_TO_FOOD", "FOOD_SEARCH_INITIATION"}
