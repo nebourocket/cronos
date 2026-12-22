@@ -19,6 +19,7 @@ Validation と Test は使わない。各実験の入力列は、その実験の
 import argparse
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -34,8 +35,13 @@ from train_pre_release_annotation_logistic import FEATURE_CATALOG  # noqa: E402
 
 COLUMNS = ["experiment", "kind", "label_a", "label_b", "measure", "measure_ja", "unit",
            "median_success", "median_failure", "U", "p", "q_bh"]
+EXPERIMENTS = tuple(range(1, 9))
+SUMMARY_COLUMNS = ["experiment", "columns_tested", "p_below_0_05", "q_below_0_05",
+                   "min_p_kind", "min_p_label_a", "min_p_label_b", "min_p_measure",
+                   "min_p_measure_ja", "min_p_unit", "min_p", "min_p_q"]
 
 
+@lru_cache(maxsize=1)
 def measure_info():
     """測り方 (英語名) → (日本語名, 単位)。カタログの定義から読む。"""
     info = {}
@@ -109,7 +115,9 @@ def experiment1_columns(existing_csv):
         })
     table = pd.DataFrame(records, columns=COLUMNS[:-1])
     table["q_bh"] = multipletests(table["p"], method="fdr_bh")[1]
-    if "q_bh" in raw.columns and not np.allclose(table["q_bh"], raw["q_bh"]):
+    if "q_bh" not in raw.columns:
+        raise ValueError("Existing Experiment 1 CSV is missing q_bh")
+    if not np.allclose(table["q_bh"], raw["q_bh"]):
         raise ValueError("Existing Experiment 1 q values do not match recomputed BH")
     return table
 
@@ -135,9 +143,18 @@ def experiments_2_to_8(session_file, data_root, split_file, window):
     return pd.concat(tables, ignore_index=True)
 
 
-def summarize(table):
+def summarize(table, experiments=EXPERIMENTS):
+    """実験ごとの要約。検定する列がない実験も 0 列の行として残す。"""
     rows = []
-    for experiment, group in table.groupby("experiment"):
+    for experiment in experiments:
+        group = table[table["experiment"] == experiment]
+        if group.empty:
+            rows.append({
+                "experiment": experiment, "columns_tested": 0, "p_below_0_05": 0, "q_below_0_05": 0,
+                "min_p_kind": "", "min_p_label_a": "", "min_p_label_b": "", "min_p_measure": "",
+                "min_p_measure_ja": "", "min_p_unit": "", "min_p": np.nan, "min_p_q": np.nan,
+            })
+            continue
         best = group.loc[group["p"].idxmin()]
         rows.append({
             "experiment": experiment, "columns_tested": len(group),
@@ -147,7 +164,7 @@ def summarize(table):
             "min_p_measure": best["measure"], "min_p_measure_ja": best["measure_ja"],
             "min_p_unit": best["unit"], "min_p": best["p"], "min_p_q": best["q_bh"],
         })
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
 
 
 def main():

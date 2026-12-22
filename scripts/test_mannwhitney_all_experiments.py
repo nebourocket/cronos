@@ -167,6 +167,20 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mw.experiment1_columns(csv)
 
+    def test_experiment1_columns_requires_q_bh_column(self):
+        raw = pd.DataFrame(
+            [{
+                "tier_label": "('DOG_GAZE', 'LOOKING_AT_PARTICIPANT')|event_count",
+                "feature": "event_count",
+                "median_success": 3.0, "median_failure": 1.0, "U": 200.0, "p": 0.04,
+            }]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            csv = Path(tmp) / "mannwhitney_train.csv"
+            raw.to_csv(csv, index=False)
+            with self.assertRaises(ValueError):
+                mw.experiment1_columns(csv)
+
     def test_experiments_2_to_8_reads_only_train_dogs(self):
         split = {"train": ["D0", "D1"], "validation": ["V0"], "test": ["T0"]}
         outcomes = {("S", "P", "D0"): 1, ("S", "P", "D1"): 0}
@@ -247,6 +261,11 @@ class MannWhitneyAllExperimentsTest(unittest.TestCase):
         self.assertAlmostEqual(summary.loc[1, "min_p_q"], 0.06)
         self.assertEqual(summary.loc[2, "columns_tested"], 1)
         self.assertEqual(summary.loc[2, "p_below_0_05"], 0)
+        self.assertEqual(list(summary.index), list(range(1, 9)))
+        self.assertEqual(summary.loc[3, "columns_tested"], 0)
+        self.assertEqual(summary.loc[3, "p_below_0_05"], 0)
+        self.assertEqual(summary.loc[3, "q_below_0_05"], 0)
+        self.assertTrue(pd.isna(summary.loc[3, "min_p"]))
 
 
 if __name__ == "__main__":
