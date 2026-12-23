@@ -31,6 +31,7 @@ import random
 import time
 import warnings
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import lightgbm
@@ -74,44 +75,86 @@ WINDOW_SUFFIX = {"1-1": "11", "1-2": "12", "1-3": "13"}
 # すべてのグリッドは旧固定設定を必ず含み、探索の効果と変化量を直接比較できる。
 PARAM_GRIDS: dict[str, dict] = {
     "Logistic Regression": {
-        "default": {"C": 1.0},
-        "space": {"C": [0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0]},
+        "default": {"C": 1.0, "class_weight": None},
+        "space": {
+            "C": [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0],
+            "class_weight": [None, "balanced"],
+        },
     },
     "PCA + Logistic Regression": {
-        "default": {"n_components": 0.95, "C": 1.0},
-        "space": {"n_components": [0.80, 0.90, 0.95], "C": [0.01, 0.1, 1.0, 10.0]},
+        "default": {"n_components": 0.95, "C": 1.0, "class_weight": None},
+        "space": {
+            "n_components": [0.70, 0.80, 0.90, 0.95, 0.99],
+            "C": [0.001, 0.01, 0.1, 1.0, 10.0, 50.0],
+            "class_weight": [None, "balanced"],
+        },
     },
     "Linear SVM": {
-        "default": {"C": 1.0},
-        "space": {"C": [0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0]},
+        "default": {"C": 1.0, "class_weight": None},
+        "space": {
+            "C": [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0],
+            "class_weight": [None, "balanced"],
+        },
     },
     "RBF-SVM": {
-        "default": {"C": 1.0, "gamma": "scale"},
-        "space": {"C": [0.1, 1.0, 10.0], "gamma": ["scale", 0.01, 0.1]},
+        "default": {"C": 1.0, "gamma": "scale", "class_weight": None},
+        "space": {
+            "C": [0.01, 0.1, 1.0, 10.0, 100.0],
+            "gamma": ["scale", "auto", 0.001, 0.01, 0.1, 1.0],
+            "class_weight": [None, "balanced"],
+        },
     },
     "KNN": {
-        "default": {"n_neighbors": 5, "weights": "uniform"},
-        "space": {"n_neighbors": [3, 5, 7, 9], "weights": ["uniform", "distance"]},
+        "default": {"n_neighbors": 5, "weights": "uniform", "p": 2},
+        "space": {
+            "n_neighbors": [1, 3, 5, 7, 9, 11, 13, 15],
+            "weights": ["uniform", "distance"],
+            "p": [1, 2],
+        },
     },
     "Random Forest": {
-        "default": {"n_estimators": 100, "max_depth": None, "min_samples_leaf": 1},
-        "space": {"n_estimators": [100, 300], "max_depth": [None, 3, 5], "min_samples_leaf": [1, 2]},
+        "default": {"n_estimators": 100, "max_depth": None, "min_samples_leaf": 1, "class_weight": None},
+        "space": {
+            "n_estimators": [100, 300],
+            "max_depth": [None, 2, 3, 5, 8],
+            "min_samples_leaf": [1, 2, 4],
+            "class_weight": [None, "balanced"],
+        },
     },
     "Extra Trees": {
-        "default": {"n_estimators": 100, "max_depth": None, "min_samples_leaf": 1},
-        "space": {"n_estimators": [100, 300], "max_depth": [None, 3, 5], "min_samples_leaf": [1, 2]},
+        "default": {"n_estimators": 100, "max_depth": None, "min_samples_leaf": 1, "class_weight": None},
+        "space": {
+            "n_estimators": [100, 300],
+            "max_depth": [None, 2, 3, 5, 8],
+            "min_samples_leaf": [1, 2, 4],
+            "class_weight": [None, "balanced"],
+        },
     },
     "MLP": {
-        "default": {"hidden_layer_sizes": [32], "alpha": 0.0001},
-        "space": {"hidden_layer_sizes": [[16], [32], [64]], "alpha": [0.0001, 0.01, 0.1]},
+        "default": {"hidden_layer_sizes": [32], "alpha": 0.0001, "learning_rate_init": 0.001},
+        "space": {
+            "hidden_layer_sizes": [[16], [32], [64], [32, 16]],
+            "alpha": [0.0001, 0.001, 0.01, 0.1, 1.0],
+            "learning_rate_init": [0.0005, 0.001, 0.005],
+        },
     },
     "LightGBM": {
-        "default": {"n_estimators": 200, "learning_rate": 0.05, "num_leaves": 15},
-        "space": {"n_estimators": [100, 200], "learning_rate": [0.03, 0.05, 0.1], "num_leaves": [7, 15]},
+        "default": {"n_estimators": 200, "learning_rate": 0.05, "num_leaves": 15, "min_child_samples": 5},
+        "space": {
+            "n_estimators": [50, 100, 200],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "num_leaves": [7, 15, 31],
+            "min_child_samples": [3, 5],
+        },
     },
     "XGBoost": {
-        "default": {"n_estimators": 200, "learning_rate": 0.05, "max_depth": 3},
-        "space": {"n_estimators": [100, 200], "learning_rate": [0.03, 0.05, 0.1], "max_depth": [2, 3]},
+        "default": {"n_estimators": 200, "learning_rate": 0.05, "max_depth": 3, "subsample": 0.8},
+        "space": {
+            "n_estimators": [50, 100, 200],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "max_depth": [2, 3, 5],
+            "subsample": [0.8, 1.0],
+        },
     },
 }
 METHOD_NAMES = list(PARAM_GRIDS.keys())
@@ -131,56 +174,61 @@ def build_pipeline(method: str, params: dict):
     """指定手法とパラメータで StandardScaler 付き sklearn Pipeline を構築する。"""
     scaler = StandardScaler(with_mean=True, with_std=True)
     if method == "Logistic Regression":
-        clf = LogisticRegression(C=params["C"], solver="lbfgs", tol=1e-4,
-                                 max_iter=5000, random_state=SEED)
+        clf = LogisticRegression(C=params["C"], class_weight=params.get("class_weight"),
+                                 solver="lbfgs", tol=1e-4, max_iter=5000, random_state=SEED)
         return make_pipeline(scaler, clf)
     if method == "PCA + Logistic Regression":
         pca = PCA(n_components=params["n_components"], svd_solver="full", whiten=False)
-        clf = LogisticRegression(C=params["C"], solver="lbfgs", tol=1e-4,
-                                 max_iter=5000, random_state=SEED)
+        clf = LogisticRegression(C=params["C"], class_weight=params.get("class_weight"),
+                                 solver="lbfgs", tol=1e-4, max_iter=5000, random_state=SEED)
         return make_pipeline(scaler, pca, clf)
     if method == "Linear SVM":
-        clf = LinearSVC(C=params["C"], loss="squared_hinge", max_iter=5000, random_state=SEED)
+        clf = LinearSVC(C=params["C"], class_weight=params.get("class_weight"),
+                        loss="squared_hinge", max_iter=5000, random_state=SEED)
         return make_pipeline(scaler, clf)
     if method == "RBF-SVM":
-        clf = SVC(kernel="rbf", C=params["C"], gamma=params["gamma"])
+        clf = SVC(kernel="rbf", C=params["C"], gamma=params["gamma"],
+                  class_weight=params.get("class_weight"))
         return make_pipeline(scaler, clf)
     if method == "KNN":
-        clf = KNeighborsClassifier(n_neighbors=params["n_neighbors"], weights=params["weights"], p=2)
+        clf = KNeighborsClassifier(n_neighbors=params["n_neighbors"],
+                                   weights=params["weights"], p=params.get("p", 2))
         return make_pipeline(scaler, clf)
     if method == "Random Forest":
         clf = RandomForestClassifier(
             n_estimators=params["n_estimators"], criterion="gini", max_features="sqrt",
             max_depth=params["max_depth"], min_samples_split=2,
             min_samples_leaf=params["min_samples_leaf"], bootstrap=True,
-            class_weight=None, random_state=SEED, n_jobs=1)
+            class_weight=params.get("class_weight"), random_state=SEED, n_jobs=1)
         return make_pipeline(scaler, clf)
     if method == "Extra Trees":
         clf = ExtraTreesClassifier(
             n_estimators=params["n_estimators"], criterion="gini", max_features="sqrt",
             max_depth=params["max_depth"], min_samples_split=2,
             min_samples_leaf=params["min_samples_leaf"], bootstrap=False,
-            class_weight=None, random_state=SEED, n_jobs=1)
+            class_weight=params.get("class_weight"), random_state=SEED, n_jobs=1)
         return make_pipeline(scaler, clf)
     if method == "MLP":
         clf = RecordingMLPClassifier(
             hidden_layer_sizes=tuple(params["hidden_layer_sizes"]), activation="relu",
-            solver="adam", alpha=params["alpha"], learning_rate_init=1e-3,
+            solver="adam", alpha=params["alpha"],
+            learning_rate_init=params.get("learning_rate_init", 1e-3),
             max_iter=5000, tol=1e-4, early_stopping=False, random_state=SEED)
         return make_pipeline(scaler, clf)
     if method == "LightGBM":
         clf = lightgbm.LGBMClassifier(
             n_estimators=params["n_estimators"], learning_rate=params["learning_rate"],
-            num_leaves=params["num_leaves"], max_depth=-1, min_child_samples=5,
+            num_leaves=params["num_leaves"], max_depth=-1,
+            min_child_samples=params.get("min_child_samples", 5),
             subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
             class_weight=None, random_state=SEED, n_jobs=1, verbose=-1)
         return make_pipeline(scaler, clf)
     if method == "XGBoost":
         clf = xgboost.XGBClassifier(
             n_estimators=params["n_estimators"], learning_rate=params["learning_rate"],
-            max_depth=params["max_depth"], min_child_weight=1, subsample=0.8,
-            colsample_bytree=0.8, reg_lambda=1.0, tree_method="hist",
-            eval_metric="logloss", random_state=SEED, n_jobs=1)
+            max_depth=params["max_depth"], min_child_weight=1,
+            subsample=params.get("subsample", 0.8), colsample_bytree=0.8, reg_lambda=1.0,
+            tree_method="hist", eval_metric="logloss", random_state=SEED, n_jobs=1)
         return make_pipeline(scaler, clf)
     raise ValueError(f"Unknown method: {method}")
 
@@ -383,7 +431,9 @@ def _param_key(params: dict) -> str:
 
 def _score_model_output(model, x, y):
     pred = model.predict(x)
-    score = model.decision_function(x) if hasattr(model, "decision_function") else model.predict_proba(x)[:, 1]
+    # 確率を返せるモデル（Logistic Regression, PCA+LR, RF, ET, MLP, LightGBM, XGBoost, KNN）は
+    # predict_proba[:, 1] を使って折間のスコア尺度差を抑える。
+    score = model.predict_proba(x)[:, 1] if hasattr(model, "predict_proba") else model.decision_function(x)
     return pred, score
 
 
@@ -401,7 +451,128 @@ def select_best_candidate(candidates: list[dict]) -> dict:
     return max(candidates, key=key_fn)
 
 
-def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir: Path) -> dict:
+def _run_single_fold(args_tuple):
+    """1 fold 分の 10 手法グリッド探索と K-means 記述評価を実行する（並列ワーカー用）。"""
+    window, exp_key, fold_info, mat, y_all = args_tuple
+    k = fold_info["fold"]
+    dogs_idx = mat.index.get_level_values("dog")
+    tr_mask = dogs_idx.isin(set(fold_info["train_dogs"]))
+    va_mask = dogs_idx.isin(set(fold_info["validation_dogs"]))
+    te_mask = dogs_idx.isin(set(fold_info["test_dogs"]))
+
+    x_tr_full, y_tr = mat.loc[tr_mask], y_all.loc[tr_mask]
+    x_va_full, y_va = mat.loc[va_mask], y_all.loc[va_mask]
+    x_te_full, y_te = mat.loc[te_mask], y_all.loc[te_mask]
+
+    informative = x_tr_full.nunique(dropna=False) > 1
+    x_tr = x_tr_full.loc[:, informative]
+    x_va = x_va_full.loc[:, informative]
+    x_te = x_te_full.loc[:, informative]
+    n_feat = int(x_tr.shape[1])
+    if n_feat == 0:
+        return {"fold": k, "n_features": 0, "skipped": True}
+
+    method_results = {}
+    oof_rows = []
+    for method in METHOD_NAMES:
+        grid = expand_grid(method)
+        default_params = PARAM_GRIDS[method]["default"]
+        candidates = []
+        best_model_by_idx = {}
+        default_entry = None
+        for idx, params in enumerate(grid):
+            is_def = (params == default_params)
+            model = build_pipeline(method, params)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", ConvergenceWarning)
+                model.fit(x_tr, y_tr)
+            tr_m = metrics(model, x_tr, y_tr)
+            va_m = metrics(model, x_va, y_va)
+            entry = {
+                "grid_index": idx,
+                "params": params,
+                "is_default": is_def,
+                "train_macro_f1": tr_m["macro_f1"],
+                "train_accuracy": tr_m["accuracy"],
+                "train_auc": tr_m["auc"],
+                "val_macro_f1": va_m["macro_f1"],
+                "val_accuracy": va_m["accuracy"],
+                "val_auc": va_m["auc"],
+                "warnings": len(caught),
+            }
+            candidates.append(entry)
+            best_model_by_idx[idx] = model
+            if is_def:
+                default_entry = entry
+
+        best = select_best_candidate(candidates)
+        best_model = best_model_by_idx[best["grid_index"]]
+        te_m = metrics(best_model, x_te, y_te)
+        te_pred, te_score = _score_model_output(best_model, x_te, y_te)
+        method_results[method] = {
+            "fold": k,
+            "n_features": n_feat,
+            "best_params": best["params"],
+            "is_default": best["is_default"],
+            "default_val_macro_f1": default_entry["val_macro_f1"] if default_entry else None,
+            "tuned_minus_default_val_macro_f1": (
+                float(best["val_macro_f1"] - default_entry["val_macro_f1"])
+                if default_entry else None
+            ),
+            "train": {
+                "macro_f1": best["train_macro_f1"],
+                "accuracy": best["train_accuracy"],
+                "auc": best["train_auc"],
+            },
+            "validation": {
+                "macro_f1": best["val_macro_f1"],
+                "accuracy": best["val_accuracy"],
+                "auc": best["val_auc"],
+            },
+            "test": te_m,
+            "warnings": best["warnings"],
+            "candidates": candidates,
+        }
+        for trial_key, yt, yp, ys in zip(x_te.index, y_te.to_numpy(), te_pred, te_score):
+            oof_rows.append({
+                "window": window,
+                "experiment": exp_key,
+                "method": method,
+                "fold": k,
+                "session": trial_key[0],
+                "phase": trial_key[1],
+                "dog": trial_key[2],
+                "y_true": int(yt),
+                "y_pred": int(yp),
+                "y_score": float(ys),
+            })
+
+    km = make_pipeline(
+        StandardScaler(),
+        KMeans(n_clusters=2, init="k-means++", n_init=10,
+               max_iter=300, tol=1e-4, random_state=SEED, algorithm="lloyd"))
+    km.fit(x_tr)
+    sc = km.named_steps["standardscaler"]
+    cl = km.named_steps["kmeans"]
+    km_res = {
+        "fold": k,
+        "train_silhouette": silhouette_or_none(sc.transform(x_tr), cl.predict(sc.transform(x_tr))),
+        "validation_silhouette": silhouette_or_none(sc.transform(x_va), cl.predict(sc.transform(x_va))),
+        "test_silhouette": silhouette_or_none(sc.transform(x_te), cl.predict(sc.transform(x_te))),
+        "test_ari": float(adjusted_rand_score(y_te.to_numpy(), cl.predict(sc.transform(x_te)))),
+    }
+    return {
+        "fold": k,
+        "n_features": n_feat,
+        "skipped": False,
+        "methods": method_results,
+        "oof_rows": oof_rows,
+        "kmeans": km_res,
+    }
+
+
+def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir: Path,
+               workers: int = 10) -> dict:
     """1 つの窓について全 10 特徴量セット × 10 手法 × 10 fold の探索と評価を実行する。"""
     t0 = time.time()
     matrices = extract_all_matrices(paths, outcomes, window)
@@ -417,129 +588,30 @@ def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir
 
     for exp_key in EXPERIMENT_KEYS:
         mat = matrices[exp_key]
-        dogs_idx = mat.index.get_level_values("dog")
+        tasks = [(window, exp_key, fi, mat, y_all) for fi in split["folds"]]
+        if workers > 1:
+            with ProcessPoolExecutor(max_workers=min(workers, len(tasks))) as ex:
+                fold_outputs = list(ex.map(_run_single_fold, tasks))
+        else:
+            fold_outputs = [_run_single_fold(t) for t in tasks]
+        fold_outputs.sort(key=lambda d: d["fold"])
+
         per_method_folds: dict[str, list[dict]] = {m: [] for m in METHOD_NAMES}
         per_method_oof: dict[str, list[dict]] = {m: [] for m in METHOD_NAMES}
         kmeans_folds = []
         fold_feature_counts = []
         not_evaluable_folds = 0
-
-        for fold_info in split["folds"]:
-            k = fold_info["fold"]
-            tr_mask = dogs_idx.isin(set(fold_info["train_dogs"]))
-            va_mask = dogs_idx.isin(set(fold_info["validation_dogs"]))
-            te_mask = dogs_idx.isin(set(fold_info["test_dogs"]))
-
-            x_tr_full = mat.loc[tr_mask]
-            y_tr = y_all.loc[tr_mask]
-            x_va_full = mat.loc[va_mask]
-            y_va = y_all.loc[va_mask]
-            x_te_full = mat.loc[te_mask]
-            y_te = y_all.loc[te_mask]
-
-            informative = x_tr_full.nunique(dropna=False) > 1
-            x_tr = x_tr_full.loc[:, informative]
-            x_va = x_va_full.loc[:, informative]
-            x_te = x_te_full.loc[:, informative]
-            n_feat = int(x_tr.shape[1])
-            fold_feature_counts.append(n_feat)
-            if n_feat == 0:
+        for fo in fold_outputs:
+            fold_feature_counts.append(fo["n_features"])
+            if fo["skipped"]:
                 not_evaluable_folds += 1
                 continue
-
-            # 10 教師あり手法のハイパーパラメータ探索
-            for method in METHOD_NAMES:
-                grid = expand_grid(method)
-                default_params = PARAM_GRIDS[method]["default"]
-                candidates = []
-                best_model_by_idx = {}
-                default_entry = None
-                for idx, params in enumerate(grid):
-                    is_def = (params == default_params)
-                    model = build_pipeline(method, params)
-                    with warnings.catch_warnings(record=True) as caught:
-                        warnings.simplefilter("always", ConvergenceWarning)
-                        model.fit(x_tr, y_tr)
-                    tr_m = metrics(model, x_tr, y_tr)
-                    va_m = metrics(model, x_va, y_va)
-                    entry = {
-                        "grid_index": idx,
-                        "params": params,
-                        "is_default": is_def,
-                        "train_macro_f1": tr_m["macro_f1"],
-                        "train_accuracy": tr_m["accuracy"],
-                        "train_auc": tr_m["auc"],
-                        "val_macro_f1": va_m["macro_f1"],
-                        "val_accuracy": va_m["accuracy"],
-                        "val_auc": va_m["auc"],
-                        "warnings": len(caught),
-                    }
-                    candidates.append(entry)
-                    best_model_by_idx[idx] = model
-                    if is_def:
-                        default_entry = entry
-
-                best = select_best_candidate(candidates)
-                best_model = best_model_by_idx[best["grid_index"]]
-                te_m = metrics(best_model, x_te, y_te)
-                te_pred, te_score = _score_model_output(best_model, x_te, y_te)
-                tr_m_best = {
-                    "macro_f1": best["train_macro_f1"],
-                    "accuracy": best["train_accuracy"],
-                    "auc": best["train_auc"],
-                }
-                va_m_best = {
-                    "macro_f1": best["val_macro_f1"],
-                    "accuracy": best["val_accuracy"],
-                    "auc": best["val_auc"],
-                }
-                per_method_folds[method].append({
-                    "fold": k,
-                    "n_features": n_feat,
-                    "best_params": best["params"],
-                    "is_default": best["is_default"],
-                    "default_val_macro_f1": default_entry["val_macro_f1"] if default_entry else None,
-                    "tuned_minus_default_val_macro_f1": (
-                        float(best["val_macro_f1"] - default_entry["val_macro_f1"])
-                        if default_entry else None
-                    ),
-                    "train": tr_m_best,
-                    "validation": va_m_best,
-                    "test": te_m,
-                    "warnings": best["warnings"],
-                    "candidates": candidates,
-                })
-                for trial_key, yt, yp, ys in zip(x_te.index, y_te.to_numpy(), te_pred, te_score):
-                    row = {
-                        "window": window,
-                        "experiment": exp_key,
-                        "method": method,
-                        "fold": k,
-                        "session": trial_key[0],
-                        "phase": trial_key[1],
-                        "dog": trial_key[2],
-                        "y_true": int(yt),
-                        "y_pred": int(yp),
-                        "y_score": float(ys),
-                    }
-                    per_method_oof[method].append(row)
-                    oof_rows.append(row)
-
-            # K-means（教師なし記述ベースライン）
-            km = make_pipeline(
-                StandardScaler(),
-                KMeans(n_clusters=2, init="k-means++", n_init=10,
-                       max_iter=300, tol=1e-4, random_state=SEED, algorithm="lloyd"))
-            km.fit(x_tr)
-            sc = km.named_steps["standardscaler"]
-            cl = km.named_steps["kmeans"]
-            kmeans_folds.append({
-                "fold": k,
-                "train_silhouette": silhouette_or_none(sc.transform(x_tr), cl.predict(sc.transform(x_tr))),
-                "validation_silhouette": silhouette_or_none(sc.transform(x_va), cl.predict(sc.transform(x_va))),
-                "test_silhouette": silhouette_or_none(sc.transform(x_te), cl.predict(sc.transform(x_te))),
-                "test_ari": float(adjusted_rand_score(y_te.to_numpy(), cl.predict(sc.transform(x_te)))),
-            })
+            for m in METHOD_NAMES:
+                per_method_folds[m].append(fo["methods"][m])
+            for r in fo["oof_rows"]:
+                per_method_oof[r["method"]].append(r)
+                oof_rows.append(r)
+            kmeans_folds.append(fo["kmeans"])
 
         if not_evaluable_folds == len(split["folds"]):
             exp_results[exp_key] = {
@@ -660,10 +732,10 @@ def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir
                 "pooled_test_auc": pooled_test["auc"],
             })
 
-        km_tr_m, km_tr_s, _ = _safe_mean_std([r["train_silhouette"] for r in kmeans_folds])
-        km_va_m, km_va_s, _ = _safe_mean_std([r["validation_silhouette"] for r in kmeans_folds])
-        km_te_m, km_te_s, _ = _safe_mean_std([r["test_silhouette"] for r in kmeans_folds])
-        km_ari_m, km_ari_s, _ = _safe_mean_std([r["test_ari"] for r in kmeans_folds])
+        km_tr_m, km_tr_s, km_tr_n = _safe_mean_std([r["train_silhouette"] for r in kmeans_folds])
+        km_va_m, km_va_s, km_va_n = _safe_mean_std([r["validation_silhouette"] for r in kmeans_folds])
+        km_te_m, km_te_s, km_te_n = _safe_mean_std([r["test_silhouette"] for r in kmeans_folds])
+        km_ari_m, km_ari_s, km_ari_n = _safe_mean_std([r["test_ari"] for r in kmeans_folds])
 
         exp_results[exp_key] = {
             "status": "evaluated",
@@ -672,10 +744,10 @@ def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir
             "evaluable_folds": len(split["folds"]) - not_evaluable_folds,
             "methods": methods_summary,
             "kmeans": {
-                "train_silhouette_mean": km_tr_m, "train_silhouette_std": km_tr_s,
-                "validation_silhouette_mean": km_va_m, "validation_silhouette_std": km_va_s,
-                "test_silhouette_mean": km_te_m, "test_silhouette_std": km_te_s,
-                "test_ari_mean": km_ari_m, "test_ari_std": km_ari_s,
+                "train_silhouette_mean": km_tr_m, "train_silhouette_std": km_tr_s, "train_silhouette_n": km_tr_n,
+                "validation_silhouette_mean": km_va_m, "validation_silhouette_std": km_va_s, "validation_silhouette_n": km_va_n,
+                "test_silhouette_mean": km_te_m, "test_silhouette_std": km_te_s, "test_silhouette_n": km_te_n,
+                "test_ari_mean": km_ari_m, "test_ari_std": km_ari_s, "test_ari_n": km_ari_n,
                 "folds": kmeans_folds,
             },
         }
@@ -713,6 +785,7 @@ def main():
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--windows", nargs="+", choices=WINDOW_NAMES, default=list(WINDOW_NAMES))
+    parser.add_argument("--workers", type=int, default=10)
     args = parser.parse_args()
 
     all_dogs = set(phase1_dog_ids(args.session_file))
@@ -735,7 +808,7 @@ def main():
 
     for w in args.windows:
         out_dir = args.output_root / f"window_{WINDOW_SUFFIX[w]}"
-        run_window(w, paths, outcomes, split, out_dir)
+        run_window(w, paths, outcomes, split, out_dir, workers=args.workers)
 
 
 if __name__ == "__main__":
