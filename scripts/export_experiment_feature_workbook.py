@@ -33,7 +33,7 @@ STATUS_HEADERS = (
 VALUE_HEADERS = (
     "feature_id", "feature_group", "tier_1_ja", "label_1_ja", "tier_2_ja",
     "label_2_ja", "feature_name", "measure", "measure_ja", "unit", "window",
-    "input_set", "session", "phase", "dog", "split", "outcome", "feature_value", "n_success_train",
+    "input_set", "session", "phase", "dog", "split", "result", "feature_value", "n_success_train",
     "n_failure_train", "median_success_train", "median_failure_train", "U", "p",
     "q_bh",
 )
@@ -250,7 +250,7 @@ def _value_rows(experiment, window, input_set, x_train, y_train,
                 "phase": str(phase),
                 "dog": str(dog),
                 "split": split,
-                "outcome": outcome,
+                "result": outcome,
                 "feature_value": float(values[column]),
                 "n_success_train": n_success,
                 "n_failure_train": n_failure,
