@@ -62,7 +62,7 @@ class ExperimentFeatureWorkbookTest(unittest.TestCase):
                 "feature_name": "参加者: 出現回数", "measure": "event_count",
                 "measure_ja": "出現回数", "unit": "回", "window": "1-1",
                 "input_set": "実験1", "session": "=1+1", "phase": "PHASE2",
-                "dog": "D001", "split": "Train", "outcome": 1, "feature_value": 3.0,
+                "dog": "D001", "split": "Train", "result": 1, "feature_value": 3.0,
                 "n_success_train": 4, "n_failure_train": 3, "median_success_train": 2.0,
                 "median_failure_train": 1.0, "U": 8.0, "p": 0.02, "q_bh": 0.04,
             }
@@ -75,12 +75,15 @@ class ExperimentFeatureWorkbookTest(unittest.TestCase):
             self.assertEqual(workbook.sheetnames, [f"実験{i}" for i in range(1, 10)])
             sheet = workbook["実験1"]
             values = list(sheet.values)
+            self.assertIn("result", exporter.VALUE_HEADERS)
+            self.assertNotIn("outcome", exporter.VALUE_HEADERS)
             self.assertIn("ウィンドウ別の収録状況", [row[0] for row in values if row[0]])
             header_row = next(i for i, row in enumerate(values, start=1)
                               if row[0] == "feature_id")
             records = list(sheet.iter_rows(min_row=header_row + 1, values_only=True))
             self.assertEqual(records[0][0], "annotation|A|B|event_count")
             self.assertEqual(records[0][12], "'=1+1")
+            self.assertEqual(records[0][16], 1)
             self.assertEqual(records[0][17], 3.0)
             self.assertEqual(records[0][23], 0.02)
             self.assertEqual(records[0][24], 0.04)
