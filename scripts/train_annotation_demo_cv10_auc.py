@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""全25頭・犬単位 10-fold (7:2:1) ＋ Validation ROC AUC によるハイパーパラメータ探索。
+"""犬単位 10-fold (7:2:1) ＋ Validation ROC AUC によるハイパーパラメータ探索。
 
 既存の 10-fold 分割・10 手法の探索グリッドに，アンサンブル学習（4 モデルのソフト投票）を
 追加した全 11 手法について，ハイパーパラメータの選択指標を Validation Macro F1 から
-Validation ROC AUC に変更して実験 1〜9 を再実行する。
+Validation ROC AUC に変更して実験 1〜9 と実験 10 を実行する。
+実験 10 は，実験 1〜9 で求めた全特徴量を結合した入力（列名の重複は除去）である。
 
-対象は Phase 1 が失敗したセッションの Phase 2・3（全 25 頭・72 試行，成功 16・失敗 56）。
+対象は --trial-set で選ぶ:
+  - phase1_failed（従来）: 試行 1 失敗セッションの Phase 2・3（25 頭・72 試行，成功 16・失敗 56）
+  - all_annotated: 試行 1 の成否に関係なく PHASE2・3（アノテーション済みの全試行。2026-12-26 に試行 1 成功セッションのアノテーションを追加）
 各 fold の Train のみで変動列選択・StandardScaler・モデル適合を行い，Validation の
 ROC AUC を最大化するハイパーパラメータを選択する（同点時は Macro F1 → Accuracy →
 既定値 → グリッドの先頭）。最良設定の同一モデルで Train / Validation / Test を評価し，
-10 fold の平均・標準偏差，全 72 試行の pooled OOF Test 指標，探索履歴を保存する。
+10 fold の平均・標準偏差，全試行の pooled OOF Test 指標，探索履歴を保存する。
 
 追加手法:
-  - Ensemble: RQ1 で定義済みの 4 モデル（L2 Logistic Regression C=0.05, balanced;
-    RBF-SVM C=1.0, balanced, probability=True; Random Forest 500 本 balanced_subsample;
-    Extra Trees 500 本 balanced_subsample）のソフト投票。既定の固定構成（1 候補）。
+  - Ensemble: RQ1 で定義済みの 4 モデル（L2 Logistic Regression, RBF-SVM,
+    Random Forest, Extra Trees）のソフト投票。メンバ 4 モデルの HP
+    （LR: C×class_weight，SVM: C×gamma，RF/ET: n_estimators×min_samples_leaf）の
+    フル積 768 候補/fold を Validation ROC AUC で探索する。
+    max_iter・SVM の class_weight/probability・RF/ET の class_weight は固定。
 
 実行例:
   conda run -n gpu python scripts/train_annotation_demo_cv10_auc.py \\
@@ -68,17 +73,76 @@ from train_annotation_demo_cv10_tuned import (
 from train_pre_release_annotation_logistic import (
     outcomes_for_unsealed_dogs,
     phase1_dog_ids,
+    read_rows,
 )
 
+
+def outcomes_for_trial_set(session_file: Path, permitted: set[str],
+                           trial_set: str) -> dict[tuple[str, str, str], int]:
+    """試行セットを選んで Phase 2・3 の成否を返す。
+
+    - "phase1_failed": 従来どおり、試行 1 が失敗したセッションの試行 2・3 のみ（72 試行）
+    - "all_annotated": 試行 1 の成否に関係なく、セッション表の PHASE2・PHASE3 行を
+      すべて含める（2026-12-26 に試行 1 成功セッションのアノテーションが追加されたため）。
+      成否セルが 0/1 以外の行はエラーにする。
+    """
+    if trial_set == "phase1_failed":
+        return outcomes_for_unsealed_dogs(session_file, permitted)
+    if trial_set != "all_annotated":
+        raise ValueError(f"Unknown trial set: {trial_set}")
+    workbook, header, rows = read_rows(session_file)
+    outcomes: dict[tuple[str, str, str], int] = {}
+    try:
+        for row in rows:
+            dog = row[header["DOG_NAME"]].value
+            if dog not in permitted:
+                continue  # テスト犬の成否セルは参照しない
+            folder = str(row[header["FOLDER_PATH"]].value)
+            phase = folder.rstrip("/").rsplit("/", 1)[-1]
+            if phase not in ("PHASE2", "PHASE3"):
+                continue
+            outcome = row[header["RESULT"]].value
+            if outcome not in (0, 1):
+                raise ValueError("Missing or invalid outcome in training/validation")
+            key = (str(row[header["SESSION_ID"]].value), phase, dog)
+            if key in outcomes:
+                raise ValueError("Duplicate session and phase")
+            outcomes[key] = 1 if outcome == 1 else 0
+    finally:
+        workbook.close()
+    return outcomes
+
 # 既存 10 手法はそのまま引き継ぎ，アンサンブル学習を加える。
+# Ensemble は 4 メンバの HP をフル積（768 候補/fold）で探索する。
+ENSEMBLE_SPACE = {
+    "lr__C": [0.01, 0.05, 0.1, 1.0],
+    "lr__class_weight": [None, "balanced"],
+    "svm__C": [0.1, 1.0, 10.0],
+    "svm__gamma": ["scale", 0.01],
+    "rf__n_estimators": [100, 500],
+    "rf__min_samples_leaf": [1, 2],
+    "et__n_estimators": [100, 500],
+    "et__min_samples_leaf": [1, 2],
+}
+ENSEMBLE_DEFAULT = {
+    "lr__C": 0.05,
+    "lr__class_weight": "balanced",
+    "svm__C": 1.0,
+    "svm__gamma": "scale",
+    "rf__n_estimators": 500,
+    "rf__min_samples_leaf": 2,
+    "et__n_estimators": 500,
+    "et__min_samples_leaf": 2,
+}
 PARAM_GRIDS: dict[str, dict] = {
     **BASE_PARAM_GRIDS,
-    "Ensemble": {"default": {}, "space": {}},
+    "Ensemble": {"default": dict(ENSEMBLE_DEFAULT), "space": dict(ENSEMBLE_SPACE)},
 }
 METHOD_NAMES = list(PARAM_GRIDS.keys())
 
 ENSEMBLE_DEFINITION = {
-    "description": "RQ1 と同じ 4 モデルのソフト投票（StandardScaler は Train fold のみで fit）",
+    "description": "RQ1 と同じ 4 モデルのソフト投票。メンバ 4 モデルの HP をフル積 768 候補/fold で探索する"
+                   "（StandardScaler は Train fold のみで fit）",
     "members": {
         "Logistic Regression": {"C": 0.05, "class_weight": "balanced", "max_iter": 5000},
         "RBF-SVM": {"C": 1.0, "gamma": "scale", "class_weight": "balanced", "probability": True},
@@ -86,6 +150,13 @@ ENSEMBLE_DEFINITION = {
         "Extra Trees": {"n_estimators": 500, "class_weight": "balanced_subsample", "min_samples_leaf": 2},
     },
     "voting": "soft",
+    "search_space": {
+        "Logistic Regression": {"C": [0.01, 0.05, 0.1, 1.0], "class_weight": [None, "balanced"]},
+        "RBF-SVM": {"C": [0.1, 1.0, 10.0], "gamma": ["scale", 0.01]},
+        "Random Forest": {"n_estimators": [100, 500], "min_samples_leaf": [1, 2]},
+        "Extra Trees": {"n_estimators": [100, 500], "min_samples_leaf": [1, 2]},
+    },
+    "search_space_note": "メンバ HP のフル積 8×6×4×4 = 768 候補/fold。max_iter・class_weight(SVM/RF/ET)・probability は固定",
 }
 
 
@@ -99,19 +170,20 @@ def expand_grid(method: str) -> list[dict]:
     return combos
 
 
-def _build_ensemble_pipeline():
-    """RQ1 の 4 モデル（soft voting）を StandardScaler 付きで構築する。"""
+def _build_ensemble_pipeline(params: dict):
+    """RQ1 の 4 モデル（soft voting）を StandardScaler 付きで構築する。HP はメンバごとに渡す。"""
     lr = LogisticRegression(
-        C=0.05, class_weight="balanced", max_iter=5000, random_state=SEED)
+        C=params["lr__C"], class_weight=params["lr__class_weight"],
+        max_iter=5000, random_state=SEED)
     svc = SVC(
-        C=1.0, kernel="rbf", gamma="scale", class_weight="balanced",
-        probability=True, random_state=SEED)
+        C=params["svm__C"], kernel="rbf", gamma=params["svm__gamma"],
+        class_weight="balanced", probability=True, random_state=SEED)
     rf = RandomForestClassifier(
-        500, class_weight="balanced_subsample", min_samples_leaf=2,
-        n_jobs=1, random_state=SEED)
+        params["rf__n_estimators"], class_weight="balanced_subsample",
+        min_samples_leaf=params["rf__min_samples_leaf"], n_jobs=1, random_state=SEED)
     et = ExtraTreesClassifier(
-        500, class_weight="balanced_subsample", min_samples_leaf=2,
-        n_jobs=1, random_state=SEED)
+        params["et__n_estimators"], class_weight="balanced_subsample",
+        min_samples_leaf=params["et__min_samples_leaf"], n_jobs=1, random_state=SEED)
     voting = VotingClassifier(
         [("lr", lr), ("svm", svc), ("rf", rf), ("et", et)], voting="soft")
     return make_pipeline(StandardScaler(with_mean=True, with_std=True), voting)
@@ -122,7 +194,7 @@ def build_pipeline(method: str, params: dict):
     if method in BASE_PARAM_GRIDS:
         return build_base_pipeline(method, params)
     if method == "Ensemble":
-        return _build_ensemble_pipeline()
+        return _build_ensemble_pipeline(params)
     raise ValueError(f"Unknown method: {method}")
 
 
@@ -274,11 +346,22 @@ def _run_single_fold(args_tuple):
     }
 
 
+def append_union_experiment(matrices: dict[str, pd.DataFrame]) -> None:
+    """実験 10: 実験 1〜9 の全特徴量を結合した行列を matrices に追加する（破壊的）。
+
+    列名が重複する場合は最初（実験 1 側）を優先して 1 列にまとめる。
+    """
+    keys = [k for k in EXPERIMENT_KEYS if k in matrices]
+    combined = pd.concat([matrices[k] for k in keys], axis=1)
+    matrices["10"] = combined.loc[:, ~combined.columns.duplicated()]
+
+
 def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir: Path,
                workers: int = 10) -> dict:
-    """1 つの窓について全 10 特徴量セット × 11 手法 × 10 fold の探索と評価を実行する。"""
+    """1 つの窓について全 11 特徴量セット（実験 1〜9＋結合の 10）× 11 手法 × 10 fold の探索と評価を実行する。"""
     t0 = time.time()
     matrices = extract_all_matrices(paths, outcomes, window)
+    append_union_experiment(matrices)
     output_dir.mkdir(parents=True, exist_ok=True)
     y_all = pd.Series([outcomes[k] for k in sorted(paths.keys())],
                       index=pd.MultiIndex.from_tuples(sorted(paths.keys()), names=("session", "phase", "dog")),
@@ -289,7 +372,7 @@ def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir
     hp_rows = []
     oof_rows = []
 
-    for exp_key in EXPERIMENT_KEYS:
+    for exp_key in list(EXPERIMENT_KEYS) + ["10"]:
         mat = matrices[exp_key]
         tasks = [(window, exp_key, fi, mat, y_all) for fi in split["folds"]]
         if workers > 1:
@@ -507,12 +590,27 @@ def main():
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--windows", nargs="+", choices=WINDOW_NAMES, default=list(WINDOW_NAMES))
     parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--trial-set", default="phase1_failed",
+                        choices=["phase1_failed", "all_annotated"],
+                        help="phase1_failed: 試行 1 失敗セッションの試行 2・3 のみ（従来の 72 試行）。"
+                             "all_annotated: 試行 1 の成否に関係なく PHASE2・3 をすべて含む")
     args = parser.parse_args()
 
     all_dogs = set(phase1_dog_ids(args.session_file))
-    outcomes = outcomes_for_unsealed_dogs(args.session_file, all_dogs)
+    outcomes = outcomes_for_trial_set(args.session_file, all_dogs, args.trial_set)
     permitted = {key[2] for key in outcomes}
     paths = annotation_paths(args.session_file, args.data_root, permitted, set(outcomes))
+    # アノテーション CSV が無い試行は除外して通知する（1 行だけ欠けている場合でも残りで回せるように）
+    missing = [key for key in sorted(paths)
+               if not paths[key].exists()]
+    for key in missing:
+        print(f"[skip] annotation.csv が無いため除外: {key}")
+        outcomes.pop(key)
+        paths.pop(key)
+    permitted = {key[2] for key in outcomes}  # 欠損除外後の犬集合を作り直す
+    n_succ = sum(1 for v in outcomes.values() if v == 1)
+    print(f"[trials] trial_set={args.trial_set}: {len(outcomes)} 試行（成功 {n_succ}・失敗 {len(outcomes) - n_succ}），"
+          f"犬 {len(permitted)} 頭")
 
     args.output_root.mkdir(parents=True, exist_ok=True)
     split_path = args.output_root / "cv10_split.json"
