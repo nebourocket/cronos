@@ -13,8 +13,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from train_annotation_demo_cv10_auc import (
-    METHOD_NAMES, PARAM_GRIDS, build_pipeline, expand_grid,
-    select_best_candidate_auc,
+    METHOD_NAMES, PARAM_GRIDS, append_union_experiment, build_pipeline,
+    expand_grid, select_best_candidate_auc,
 )
 
 
@@ -130,6 +130,18 @@ class TestTrainAnnotationDemoCv10Auc(unittest.TestCase):
         self.assertEqual(members["rf"].min_samples_leaf, 1)
         self.assertEqual(members["et"].n_estimators, 100)
         self.assertEqual(members["et"].min_samples_leaf, 2)
+
+    def test_union_experiment_combines_and_dedupes_columns(self):
+        idx = pd.MultiIndex.from_tuples(
+            [("s", "p", f"dog{i}") for i in range(5)], names=("session", "phase", "dog"))
+        a = pd.DataFrame({"x|l|m": [1.0, 2, 3, 4, 5], "x|l|m2": [0.0, 1, 0, 1, 0]}, index=idx)
+        b = pd.DataFrame({"x|l|m": [9.0, 9, 9, 9, 9], "y|l|m": [1.0, 0, 1, 0, 1]}, index=idx)
+        matrices = {"1": a, "2_base": b}
+        append_union_experiment(matrices)
+        self.assertEqual(list(matrices["10"].columns), ["x|l|m", "x|l|m2", "y|l|m"])
+        # 重複列は最初（実験 1 側）の値を優先
+        self.assertEqual(matrices["10"]["x|l|m"].tolist(), [1.0, 2, 3, 4, 5])
+        self.assertEqual(len(matrices["10"]), 5)
 
 
 if __name__ == "__main__":

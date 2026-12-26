@@ -3,7 +3,8 @@
 
 既存の 10-fold 分割・10 手法の探索グリッドに，アンサンブル学習（4 モデルのソフト投票）を
 追加した全 11 手法について，ハイパーパラメータの選択指標を Validation Macro F1 から
-Validation ROC AUC に変更して実験 1〜9 を再実行する。
+Validation ROC AUC に変更して実験 1〜9 と実験 10 を実行する。
+実験 10 は，実験 1〜9 で求めた全特徴量を結合した入力（列名の重複は除去）である。
 
 対象は Phase 1 が失敗したセッションの Phase 2・3（全 25 頭・72 試行，成功 16・失敗 56）。
 各 fold の Train のみで変動列選択・StandardScaler・モデル適合を行い，Validation の
@@ -306,11 +307,22 @@ def _run_single_fold(args_tuple):
     }
 
 
+def append_union_experiment(matrices: dict[str, pd.DataFrame]) -> None:
+    """実験 10: 実験 1〜9 の全特徴量を結合した行列を matrices に追加する（破壊的）。
+
+    列名が重複する場合は最初（実験 1 側）を優先して 1 列にまとめる。
+    """
+    keys = [k for k in EXPERIMENT_KEYS if k in matrices]
+    combined = pd.concat([matrices[k] for k in keys], axis=1)
+    matrices["10"] = combined.loc[:, ~combined.columns.duplicated()]
+
+
 def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir: Path,
                workers: int = 10) -> dict:
-    """1 つの窓について全 10 特徴量セット × 11 手法 × 10 fold の探索と評価を実行する。"""
+    """1 つの窓について全 11 特徴量セット（実験 1〜9＋結合の 10）× 11 手法 × 10 fold の探索と評価を実行する。"""
     t0 = time.time()
     matrices = extract_all_matrices(paths, outcomes, window)
+    append_union_experiment(matrices)
     output_dir.mkdir(parents=True, exist_ok=True)
     y_all = pd.Series([outcomes[k] for k in sorted(paths.keys())],
                       index=pd.MultiIndex.from_tuples(sorted(paths.keys()), names=("session", "phase", "dog")),
@@ -321,7 +333,7 @@ def run_window(window: str, paths: dict, outcomes: dict, split: dict, output_dir
     hp_rows = []
     oof_rows = []
 
-    for exp_key in EXPERIMENT_KEYS:
+    for exp_key in list(EXPERIMENT_KEYS) + ["10"]:
         mat = matrices[exp_key]
         tasks = [(window, exp_key, fi, mat, y_all) for fi in split["folds"]]
         if workers > 1:
