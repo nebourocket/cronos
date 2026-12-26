@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""全25頭・犬単位 10-fold (7:2:1) ＋ Validation ROC AUC によるハイパーパラメータ探索。
+"""犬単位 10-fold (7:2:1) ＋ Validation ROC AUC によるハイパーパラメータ探索。
 
 既存の 10-fold 分割・10 手法の探索グリッドに，アンサンブル学習（4 モデルのソフト投票）を
 追加した全 11 手法について，ハイパーパラメータの選択指標を Validation Macro F1 から
@@ -12,7 +12,7 @@ Validation ROC AUC に変更して実験 1〜9 と実験 10 を実行する。
 各 fold の Train のみで変動列選択・StandardScaler・モデル適合を行い，Validation の
 ROC AUC を最大化するハイパーパラメータを選択する（同点時は Macro F1 → Accuracy →
 既定値 → グリッドの先頭）。最良設定の同一モデルで Train / Validation / Test を評価し，
-10 fold の平均・標準偏差，全 72 試行の pooled OOF Test 指標，探索履歴を保存する。
+10 fold の平均・標準偏差，全試行の pooled OOF Test 指標，探索履歴を保存する。
 
 追加手法:
   - Ensemble: RQ1 で定義済みの 4 モデル（L2 Logistic Regression, RBF-SVM,
@@ -607,6 +607,7 @@ def main():
         print(f"[skip] annotation.csv が無いため除外: {key}")
         outcomes.pop(key)
         paths.pop(key)
+    permitted = {key[2] for key in outcomes}  # 欠損除外後の犬集合を作り直す
     n_succ = sum(1 for v in outcomes.values() if v == 1)
     print(f"[trials] trial_set={args.trial_set}: {len(outcomes)} 試行（成功 {n_succ}・失敗 {len(outcomes) - n_succ}），"
           f"犬 {len(permitted)} 頭")
