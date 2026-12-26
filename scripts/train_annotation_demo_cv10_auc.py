@@ -6,7 +6,9 @@
 Validation ROC AUC に変更して実験 1〜9 と実験 10 を実行する。
 実験 10 は，実験 1〜9 で求めた全特徴量を結合した入力（列名の重複は除去）である。
 
-対象は Phase 1 が失敗したセッションの Phase 2・3（全 25 頭・72 試行，成功 16・失敗 56）。
+対象は --trial-set で選ぶ:
+  - phase1_failed（従来）: 試行 1 失敗セッションの Phase 2・3（25 頭・72 試行，成功 16・失敗 56）
+  - all_annotated: 試行 1 の成否に関係なく PHASE2・3（アノテーション済みの全試行。2026-12-26 に試行 1 成功セッションのアノテーションを追加）
 各 fold の Train のみで変動列選択・StandardScaler・モデル適合を行い，Validation の
 ROC AUC を最大化するハイパーパラメータを選択する（同点時は Macro F1 → Accuracy →
 既定値 → グリッドの先頭）。最良設定の同一モデルで Train / Validation / Test を評価し，
@@ -71,7 +73,44 @@ from train_annotation_demo_cv10_tuned import (
 from train_pre_release_annotation_logistic import (
     outcomes_for_unsealed_dogs,
     phase1_dog_ids,
+    read_rows,
 )
+
+
+def outcomes_for_trial_set(session_file: Path, permitted: set[str],
+                           trial_set: str) -> dict[tuple[str, str, str], int]:
+    """試行セットを選んで Phase 2・3 の成否を返す。
+
+    - "phase1_failed": 従来どおり、試行 1 が失敗したセッションの試行 2・3 のみ（72 試行）
+    - "all_annotated": 試行 1 の成否に関係なく、セッション表の PHASE2・PHASE3 行を
+      すべて含める（2026-12-26 に試行 1 成功セッションのアノテーションが追加されたため）。
+      成否セルが 0/1 以外の行はエラーにする。
+    """
+    if trial_set == "phase1_failed":
+        return outcomes_for_unsealed_dogs(session_file, permitted)
+    if trial_set != "all_annotated":
+        raise ValueError(f"Unknown trial set: {trial_set}")
+    workbook, header, rows = read_rows(session_file)
+    outcomes: dict[tuple[str, str, str], int] = {}
+    try:
+        for row in rows:
+            dog = row[header["DOG_NAME"]].value
+            if dog not in permitted:
+                continue  # テスト犬の成否セルは参照しない
+            folder = str(row[header["FOLDER_PATH"]].value)
+            phase = folder.rstrip("/").rsplit("/", 1)[-1]
+            if phase not in ("PHASE2", "PHASE3"):
+                continue
+            outcome = row[header["RESULT"]].value
+            if outcome not in (0, 1):
+                raise ValueError("Missing or invalid outcome in training/validation")
+            key = (str(row[header["SESSION_ID"]].value), phase, dog)
+            if key in outcomes:
+                raise ValueError("Duplicate session and phase")
+            outcomes[key] = 1 if outcome == 1 else 0
+    finally:
+        workbook.close()
+    return outcomes
 
 # 既存 10 手法はそのまま引き継ぎ，アンサンブル学習を加える。
 # Ensemble は 4 メンバの HP をフル積（768 候補/fold）で探索する。
@@ -551,12 +590,26 @@ def main():
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--windows", nargs="+", choices=WINDOW_NAMES, default=list(WINDOW_NAMES))
     parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--trial-set", default="phase1_failed",
+                        choices=["phase1_failed", "all_annotated"],
+                        help="phase1_failed: 試行 1 失敗セッションの試行 2・3 のみ（従来の 72 試行）。"
+                             "all_annotated: 試行 1 の成否に関係なく PHASE2・3 をすべて含む")
     args = parser.parse_args()
 
     all_dogs = set(phase1_dog_ids(args.session_file))
-    outcomes = outcomes_for_unsealed_dogs(args.session_file, all_dogs)
+    outcomes = outcomes_for_trial_set(args.session_file, all_dogs, args.trial_set)
     permitted = {key[2] for key in outcomes}
     paths = annotation_paths(args.session_file, args.data_root, permitted, set(outcomes))
+    # アノテーション CSV が無い試行は除外して通知する（1 行だけ欠けている場合でも残りで回せるように）
+    missing = [key for key in sorted(paths)
+               if not paths[key].exists()]
+    for key in missing:
+        print(f"[skip] annotation.csv が無いため除外: {key}")
+        outcomes.pop(key)
+        paths.pop(key)
+    n_succ = sum(1 for v in outcomes.values() if v == 1)
+    print(f"[trials] trial_set={args.trial_set}: {len(outcomes)} 試行（成功 {n_succ}・失敗 {len(outcomes) - n_succ}），"
+          f"犬 {len(permitted)} 頭")
 
     args.output_root.mkdir(parents=True, exist_ok=True)
     split_path = args.output_root / "cv10_split.json"
