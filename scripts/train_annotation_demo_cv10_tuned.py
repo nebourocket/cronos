@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """全25頭・犬単位 10-fold (70% Train / 20% Val / 10% Test) ＋ Validation ハイパーパラメータ探索。
 
-対象は Phase 1 が失敗したセッションの Phase 2・3（全 25 頭・72 試行）。
-従来の固定分割 (17/5/3, Test 封印) と固定設定を置き換え、旧 Test 3 頭も封印解除して
-全 25 頭を犬単位で 10 分割する。各 fold で:
+対象は Phase 1 が失敗したセッションの Phase 2・3（全 25 頭・72 試行，成功 16・失敗 56）。
+従来の固定分割 (17/5/3) と固定設定を置き換え、全 25 頭を犬単位で 10 分割する。各 fold で:
   - Test: 2〜3 頭 (約 10%, 全 25 頭が 10 fold の中でちょうど 1 回ずつ Test に出現)
   - Validation: 5 頭 (20%)
   - Train: 17〜18 頭 (約 70%)
@@ -789,7 +788,7 @@ def main():
     args = parser.parse_args()
 
     all_dogs = set(phase1_dog_ids(args.session_file))
-    # Phase 1 で失敗した全 25 頭を取得（旧 Test 3 頭も含める）
+    # Phase 1 で失敗した全 25 頭を取得
     outcomes = outcomes_for_unsealed_dogs(args.session_file, all_dogs)
     permitted = {key[2] for key in outcomes}
     paths = annotation_paths(args.session_file, args.data_root, permitted, set(outcomes))
