@@ -42,6 +42,7 @@
 | `test_*.py` | 各抽出器のテスト |
 | `format_script.py` | 統合レポート Markdown の整形 |
 | `weights/` / `.env` | モデルの重み・API キー (**git 管理外**。スクリプトと同じ場所から読む) |
+| `analyze_meeting_confusion.py` | 既存の 4 解析（v2 / reg / epv10 / auc）の `results.json` を再解析し，(a) 全条件×手法の pooled 混同行列と成功リコール（`confusion_summary.csv`・`confusion_val_best.csv`・`confusion_figure.png`），(b) 窓 1-1 の `candidate_summary` から class_weight None と balanced の Validation Macro F1 / AUC を比較（`class_weight_summary.csv`）を出力する。新規学習なし。実行例: `conda run -n gpu python scripts/analyze_meeting_confusion.py --data-root /home/lonebula/dev/cronos/data/others` |
 
 実験 1〜9 の特徴量 (`extract_pre_release_annotation_features.py`・`train_annotation_demo_cooccurrence_logistic.py`・`train_annotation_demo_experiments_3_8.py`) は `--window` で特徴量を取る区間を切り替えられる。定義は `scripts/annotation_windows.py` だけにあり，t0 は FOOD_SEARCH_INITIATION の開始，放す時刻は cronos#7 の定義 (t0 + t1) / 2。`1-1` (既定) は [0, 放す時刻)，`1-2` は [0, 放す時刻 + 15 秒)，`1-3` は [t0, t0 + 15 秒)。実験 8 (最後の 5・10・15 秒) は窓の終わりから遡り，窓の開始より前には行かない。例: `python scripts/extract_pre_release_annotation_features.py --data-root /mnt/c/cronos_data_edit --output-dir data/others/pre_release_annotation_features_1-3 --window 1-3`。
 
