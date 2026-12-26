@@ -12,9 +12,11 @@ ROC AUC を最大化するハイパーパラメータを選択する（同点時
 10 fold の平均・標準偏差，全 72 試行の pooled OOF Test 指標，探索履歴を保存する。
 
 追加手法:
-  - Ensemble: RQ1 で定義済みの 4 モデル（L2 Logistic Regression C=0.05, balanced;
-    RBF-SVM C=1.0, balanced, probability=True; Random Forest 500 本 balanced_subsample;
-    Extra Trees 500 本 balanced_subsample）のソフト投票。既定の固定構成（1 候補）。
+  - Ensemble: RQ1 で定義済みの 4 モデル（L2 Logistic Regression, RBF-SVM,
+    Random Forest, Extra Trees）のソフト投票。メンバ 4 モデルの HP
+    （LR: C×class_weight，SVM: C×gamma，RF/ET: n_estimators×min_samples_leaf）の
+    フル積 768 候補/fold を Validation ROC AUC で探索する。
+    max_iter・SVM の class_weight/probability・RF/ET の class_weight は固定。
 
 実行例:
   conda run -n gpu python scripts/train_annotation_demo_cv10_auc.py \\
@@ -71,14 +73,36 @@ from train_pre_release_annotation_logistic import (
 )
 
 # 既存 10 手法はそのまま引き継ぎ，アンサンブル学習を加える。
+# Ensemble は 4 メンバの HP をフル積（768 候補/fold）で探索する。
+ENSEMBLE_SPACE = {
+    "lr__C": [0.01, 0.05, 0.1, 1.0],
+    "lr__class_weight": [None, "balanced"],
+    "svm__C": [0.1, 1.0, 10.0],
+    "svm__gamma": ["scale", 0.01],
+    "rf__n_estimators": [100, 500],
+    "rf__min_samples_leaf": [1, 2],
+    "et__n_estimators": [100, 500],
+    "et__min_samples_leaf": [1, 2],
+}
+ENSEMBLE_DEFAULT = {
+    "lr__C": 0.05,
+    "lr__class_weight": "balanced",
+    "svm__C": 1.0,
+    "svm__gamma": "scale",
+    "rf__n_estimators": 500,
+    "rf__min_samples_leaf": 2,
+    "et__n_estimators": 500,
+    "et__min_samples_leaf": 2,
+}
 PARAM_GRIDS: dict[str, dict] = {
     **BASE_PARAM_GRIDS,
-    "Ensemble": {"default": {}, "space": {}},
+    "Ensemble": {"default": dict(ENSEMBLE_DEFAULT), "space": dict(ENSEMBLE_SPACE)},
 }
 METHOD_NAMES = list(PARAM_GRIDS.keys())
 
 ENSEMBLE_DEFINITION = {
-    "description": "RQ1 と同じ 4 モデルのソフト投票（StandardScaler は Train fold のみで fit）",
+    "description": "RQ1 と同じ 4 モデルのソフト投票。メンバ 4 モデルの HP をフル積 768 候補/fold で探索する"
+                   "（StandardScaler は Train fold のみで fit）",
     "members": {
         "Logistic Regression": {"C": 0.05, "class_weight": "balanced", "max_iter": 5000},
         "RBF-SVM": {"C": 1.0, "gamma": "scale", "class_weight": "balanced", "probability": True},
@@ -86,6 +110,13 @@ ENSEMBLE_DEFINITION = {
         "Extra Trees": {"n_estimators": 500, "class_weight": "balanced_subsample", "min_samples_leaf": 2},
     },
     "voting": "soft",
+    "search_space": {
+        "Logistic Regression": {"C": [0.01, 0.05, 0.1, 1.0], "class_weight": [None, "balanced"]},
+        "RBF-SVM": {"C": [0.1, 1.0, 10.0], "gamma": ["scale", 0.01]},
+        "Random Forest": {"n_estimators": [100, 500], "min_samples_leaf": [1, 2]},
+        "Extra Trees": {"n_estimators": [100, 500], "min_samples_leaf": [1, 2]},
+    },
+    "search_space_note": "メンバ HP のフル積 8×6×4×4 = 768 候補/fold。max_iter・class_weight(SVM/RF/ET)・probability は固定",
 }
 
 
@@ -99,19 +130,20 @@ def expand_grid(method: str) -> list[dict]:
     return combos
 
 
-def _build_ensemble_pipeline():
-    """RQ1 の 4 モデル（soft voting）を StandardScaler 付きで構築する。"""
+def _build_ensemble_pipeline(params: dict):
+    """RQ1 の 4 モデル（soft voting）を StandardScaler 付きで構築する。HP はメンバごとに渡す。"""
     lr = LogisticRegression(
-        C=0.05, class_weight="balanced", max_iter=5000, random_state=SEED)
+        C=params["lr__C"], class_weight=params["lr__class_weight"],
+        max_iter=5000, random_state=SEED)
     svc = SVC(
-        C=1.0, kernel="rbf", gamma="scale", class_weight="balanced",
-        probability=True, random_state=SEED)
+        C=params["svm__C"], kernel="rbf", gamma=params["svm__gamma"],
+        class_weight="balanced", probability=True, random_state=SEED)
     rf = RandomForestClassifier(
-        500, class_weight="balanced_subsample", min_samples_leaf=2,
-        n_jobs=1, random_state=SEED)
+        params["rf__n_estimators"], class_weight="balanced_subsample",
+        min_samples_leaf=params["rf__min_samples_leaf"], n_jobs=1, random_state=SEED)
     et = ExtraTreesClassifier(
-        500, class_weight="balanced_subsample", min_samples_leaf=2,
-        n_jobs=1, random_state=SEED)
+        params["et__n_estimators"], class_weight="balanced_subsample",
+        min_samples_leaf=params["et__min_samples_leaf"], n_jobs=1, random_state=SEED)
     voting = VotingClassifier(
         [("lr", lr), ("svm", svc), ("rf", rf), ("et", et)], voting="soft")
     return make_pipeline(StandardScaler(with_mean=True, with_std=True), voting)
@@ -122,7 +154,7 @@ def build_pipeline(method: str, params: dict):
     if method in BASE_PARAM_GRIDS:
         return build_base_pipeline(method, params)
     if method == "Ensemble":
-        return _build_ensemble_pipeline()
+        return _build_ensemble_pipeline(params)
     raise ValueError(f"Unknown method: {method}")
 
 

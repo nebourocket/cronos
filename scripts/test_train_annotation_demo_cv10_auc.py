@@ -33,7 +33,8 @@ class TestTrainAnnotationDemoCv10Auc(unittest.TestCase):
         self.assertEqual(len(METHOD_NAMES), 11)
         self.assertEqual(METHOD_NAMES[-1], "Ensemble")
         self.assertNotIn("Hierarchical Bayes", METHOD_NAMES)
-        self.assertEqual(len(expand_grid("Ensemble")), 1)
+        # Ensemble はメンバ 4 モデルの HP フル積: 8 (LR) × 6 (SVM) × 4 (RF) × 4 (ET)
+        self.assertEqual(len(expand_grid("Ensemble")), 768)
         for method in METHOD_NAMES:
             grid = expand_grid(method)
             self.assertIn(PARAM_GRIDS[method]["default"], grid)
@@ -97,7 +98,7 @@ class TestTrainAnnotationDemoCv10Auc(unittest.TestCase):
             self.assertEqual(preds.shape, (30,), method)
 
     def test_ensemble_structure_matches_rq1_soft_voting(self):
-        pipe = build_pipeline("Ensemble", {})
+        pipe = build_pipeline("Ensemble", PARAM_GRIDS["Ensemble"]["default"])
         self.assertEqual(list(pipe.named_steps), ["standardscaler", "votingclassifier"])
         vc = pipe.named_steps["votingclassifier"]
         self.assertEqual(vc.voting, "soft")
@@ -111,6 +112,23 @@ class TestTrainAnnotationDemoCv10Auc(unittest.TestCase):
         self.assertEqual(members["rf"].n_estimators, 500)
         self.assertEqual(members["rf"].min_samples_leaf, 2)
         self.assertEqual(members["et"].n_estimators, 500)
+        self.assertEqual(members["et"].min_samples_leaf, 2)
+
+    def test_ensemble_pipeline_reflects_member_params(self):
+        params = {
+            "lr__C": 1.0, "lr__class_weight": None,
+            "svm__C": 10.0, "svm__gamma": 0.01,
+            "rf__n_estimators": 100, "rf__min_samples_leaf": 1,
+            "et__n_estimators": 100, "et__min_samples_leaf": 2,
+        }
+        members = dict(build_pipeline("Ensemble", params).named_steps["votingclassifier"].estimators)
+        self.assertEqual(members["lr"].C, 1.0)
+        self.assertIsNone(members["lr"].class_weight)
+        self.assertEqual(members["svm"].C, 10.0)
+        self.assertEqual(members["svm"].gamma, 0.01)
+        self.assertEqual(members["rf"].n_estimators, 100)
+        self.assertEqual(members["rf"].min_samples_leaf, 1)
+        self.assertEqual(members["et"].n_estimators, 100)
         self.assertEqual(members["et"].min_samples_leaf, 2)
 
 
