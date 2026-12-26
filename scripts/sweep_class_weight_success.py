@@ -16,7 +16,8 @@
 Train fold のみで標準化・学習し、全 10 fold の Test 予測を pooled OOF として集計する。
 
 出力（--output-dir、既定は <data-root>/meeting_20270106/）:
-  - class_weight_sweep.csv: 手法 × 重みごとの Val 指標（fold 平均）と pooled OOF 混同行列
+  - class_weight_sweep.csv: 手法 × 重みごとの Val 指標（fold をまたいで pooling した値）と
+    pooled OOF 混同行列
   - class_weight_sweep_figure.png: 重み比に対する成功リコール・失敗リコール・Macro F1・AUC
   - class_weight_sweep_summary.txt: 要約
 
@@ -93,8 +94,6 @@ def main() -> None:
 
     rows = []
     for exp_key in args.experiments:
-        for wname in {args.window}:
-            pass  # 実装上は 1 窓ずつ呼ぶ想定
         matrices = extract_all_matrices(paths, outcomes, args.window)
         mat = matrices[exp_key]
         keys = sorted(mat.index)
@@ -157,9 +156,9 @@ def main() -> None:
                                        else (cw[1] if isinstance(cw, dict) else 1.0)),
                     "success_to_fail_ratio": (np.mean(balanced_ratios) if cw == "balanced"
                                               else (cw[1] if isinstance(cw, dict) else 1.0)),
-                    "val_macro_f1_mean": f1_score(va.y_true, va.y_pred, labels=[0, 1],
+                    "val_macro_f1_pooled": f1_score(va.y_true, va.y_pred, labels=[0, 1],
                                                   average="macro", zero_division=0),
-                    "val_auc_mean": roc_auc_score(va.y_true, va.y_score),
+                    "val_auc_pooled": roc_auc_score(va.y_true, va.y_score),
                     "pool_acc": accuracy_score(te.y_true, te.y_pred),
                     "pool_macro_f1": f1_score(te.y_true, te.y_pred, labels=[0, 1],
                                               average="macro", zero_division=0),
