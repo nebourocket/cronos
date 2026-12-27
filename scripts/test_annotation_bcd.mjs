@@ -28,7 +28,7 @@ test("windows", () => {
     0,
   ]);
 });
-import { folds, metrics } from "./annotation_bcd.mjs";
+import { folds, metrics, tune } from "./annotation_bcd.mjs";
 test("nested groups", () => {
   const rows = Array.from({ length: 60 }, (_, i) => ({
     dog: i >> 1,
@@ -73,4 +73,9 @@ test("ranking metrics use only scores from the same fold", () => {
   assert.equal(singleClassFolds.roc_auc, null);
   assert.equal(singleClassFolds.ap, 1);
   assert.equal(singleClassFolds.balanced_accuracy, 0);
+});
+test("tuning rejects inner folds with no comparable pairs", () => {
+  const train = [{ y: 0, x: [0] }, { y: 1, x: [1] }];
+  const inner = train.map((row) => ({ train, test: [row] }));
+  assert.throws(() => tune(inner, 1, "elastic_net"), /成功・失敗のペアがありません/);
 });

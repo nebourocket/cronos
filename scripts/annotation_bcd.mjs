@@ -365,7 +365,7 @@ export function foldMetrics(rows) {
     ap: positives ? ap / positives : null,
   };
 }
-function tune(inner, n, model) {
+export function tune(inner, n, model) {
   let best = -1,
     params;
   for (const lambda of [0.01, 0.05, 0.1])
@@ -377,7 +377,7 @@ function tune(inner, n, model) {
           return test.map((d) => ({ fold, y: d.y, p: f.predict(d) }));
         });
         const score = foldMetrics(val).roc_auc;
-        if (score > best) {
+        if (score !== null && score > best) {
           best = score;
           params = { ...hp, inner_auc: score };
         }
