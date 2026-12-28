@@ -1,0 +1,13 @@
+session,phase,camera,frame,status
+S041,PHASE3,web,369,uncertain
+S064,PHASE3,web,284,plausible
+S007,PHASE2,web,304,uncertain
+S055,PHASE3,web,516,uncertain
+S059,PHASE2,web,98,error
+S026,PHASE2,web,449,plausible
+S011,PHASE2,web,307,plausible
+S030,PHASE3,web,29,plausible
+S032,PHASE2,web,105,uncertain
+S013,PHASE2,web,115,error
+S045,PHASE3,web,39,error
+S033,PHASE2,web,290,uncertain
