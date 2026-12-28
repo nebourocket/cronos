@@ -40,7 +40,7 @@ export function bouts(samples) {
 const config = { rate: 60, coverage: 0.9, gap: 0.05, threshold: 1 };
 const temporalNames = ["lowMax", "lowMean", "onsetCV", "slope", "corrHalf"];
 // 低加速度区間と上向きの閾値通過を計測します。空白をまたぐ組は使いません。
-export function temporal(samples) {
+export function temporal(samples, lag = 30) {
   const low = [],
     intervals = [],
     pairs = [];
@@ -63,8 +63,11 @@ export function temporal(samples) {
       lastOnset = undefined;
     }
     if (m < config.threshold) start ??= t;
-    if (i - block >= 30 && Math.abs(t - samples[i - 30][0] - 5000) <= 100)
-      pairs.push([samples[i - 30][1], m]);
+    if (
+      i - block >= lag &&
+      Math.abs(t - samples[i - lag][0] - (lag * 10000) / 60) <= 100
+    )
+      pairs.push([samples[i - lag][1], m]);
     prev = t;
   }
   if (start !== undefined) low.push((prev - start) / 10000);
@@ -122,7 +125,7 @@ function quantile(values, p) {
   return a[i] + (r - i) * (a[Math.ceil(r)] - a[i]);
 }
 // SampleTimeFine の起点をフェーズ開始とします。姿勢や注釈は加速度の入力に使いません。
-export function summarize(csv, release, bands = false) {
+export function summarize(csv, release, bands = false, lags = []) {
   const [meta, header, ...lines] = csv.trim().split(/\r?\n/);
   assert.equal(+meta.match(/OutputRate:\s*(\d+)/)[1], config.rate);
   const cols = ["SampleTimeFine", "FreeAcc_X", "FreeAcc_Y", "FreeAcc_Z"].map(
@@ -169,6 +172,9 @@ export function summarize(csv, release, bands = false) {
     extra: [quantile(a, 0.75) - quantile(a, 0.25), ...bouts(samples)],
     duration: durations(samples),
     temporal: temporal(samples),
+    ...(lags.length
+      ? { correlations: lags.map((k) => temporal(samples, k)[4]), samples }
+      : {}),
     ...(bands ? { spectrum: spectrum(samples) } : {}),
     coverage,
     step,
