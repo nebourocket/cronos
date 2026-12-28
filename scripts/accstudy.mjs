@@ -14,7 +14,12 @@ const names = ["median", "p90", "jerk", "change"];
 const extra = ["iqr", "active", "longest", "starts"];
 // 閾値以上の連続区間を測ります。欠測を挟む上昇は開始に数えません。
 export function bouts(samples) {
-  let start, last, longest = 0, active = 0, starts = 0, seconds = 0;
+  let start,
+    last,
+    longest = 0,
+    active = 0,
+    starts = 0,
+    seconds = 0;
   for (const [tick, magnitude] of samples) {
     const dt = (tick - last) / 10000;
     const linked = dt <= config.gap;
@@ -29,9 +34,34 @@ export function bouts(samples) {
     last = tick;
   }
   assert(seconds > 0);
-  return [active / samples.length, longest, starts * 60 / seconds];
+  return [active / samples.length, longest, (starts * 60) / seconds];
 }
 const config = { rate: 60, coverage: 0.9, gap: 0.05, threshold: 1 };
+// 閾値以上の区間の長さ別に、全有効標本に対する割合を求めます。
+export function durations(samples) {
+  let start,
+    prev,
+    n = 0,
+    brief = 0,
+    sustained = 0;
+  function finish() {
+    if (!n) return;
+    const span = (prev - start) / 10000;
+    if (span <= 0.1) brief += n;
+    if (span >= 0.5) sustained += n;
+    n = 0;
+  }
+  for (const [t, m] of samples) {
+    if (m < config.threshold || (t - prev) / 10000 > config.gap) finish();
+    if (m >= config.threshold) {
+      if (!n) start = t;
+      n++;
+    }
+    prev = t;
+  }
+  finish();
+  return [brief / samples.length, sustained / samples.length];
+}
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 function quantile(values, p) {
   const a = values.slice().sort((x, y) => x - y),
@@ -50,7 +80,8 @@ export function summarize(csv, release) {
   const halves = [[], []],
     jerk = [];
   let first, prev;
-  const ticks = [], samples = [];
+  const ticks = [],
+    samples = [];
   for (const line of lines) {
     const parts = line.split(",");
     const [tick, ...v] = cols.map((i) =>
@@ -84,6 +115,7 @@ export function summarize(csv, release) {
   );
   return {
     extra: [quantile(a, 0.75) - quantile(a, 0.25), ...bouts(samples)],
+    duration: durations(samples),
     coverage,
     step,
     nominal,
@@ -96,31 +128,35 @@ export function summarize(csv, release) {
     ],
   };
 }
-function main() {
+function main(guard) {
   const dir = process.env.CRONOS_DATA || "/mnt/c/cronos_data_edit";
   const all = extract(dir, (events) => ({
     behavior: features(events).slice(0, 4),
     release: Math.min(...events[5].map(([a, b]) => (a + b) / 2000)),
   }));
   const qc = all.map(({ session, phase, x }) => {
+    // 記録長が54秒異なる試行を感度分析で除外します。
+    if (session === "S013" && phase === "PHASE2")
+      return { reason: "durationMismatch" };
     // 既存の装着不良記録に基づく除外です。
     if (/^S00[1-4]$/.test(session)) return { reason: "sensor" };
     const csv = fs.readFileSync(
       path.join(dir, "CRONOS_SESSION", session, phase, "movella_dot.csv"),
       "utf8",
     );
-    const a = summarize(csv, x.release);
+    const a = summarize(csv, x.release - guard);
     return { ...a, reason: a.x ? "included" : "coverage" };
   });
   const keep = all.filter((r, i) => {
-    r.acc = qc[i].x?.concat(qc[i].extra);
+    r.acc = qc[i].x?.concat(qc[i].extra, qc[i].duration);
     return r.acc;
   });
   const result = {
-    names: names.concat(extra),
+    names: names.concat(extra, ["brief", "sustained"]),
     shorter: qc.filter((d) => d.x && d.observed < d.nominal).length,
     steps: [...new Set(qc.filter((d) => d.x).map((d) => d.step))],
     config,
+    guard,
     qc,
     total: all.length,
     n: keep.length,
@@ -149,15 +185,24 @@ function main() {
   )
     .filter((a) => a.length >= 2)
     .sort((a, b) => a.length - b.length);
-  for (const set of ["behavior", "acc", "selected", "expanded"])
+  for (const set of [
+    "behavior",
+    "acc",
+    ...(guard ? [] : ["selected"]),
+    "expanded",
+    "duration",
+  ])
     for (const model of ["elastic_net", "ensemble"]) {
       const oof = folds(all, 5, 94).flatMap((s, i) => {
         const inner = folds(s.train, 4, 950 + i);
         let best;
         for (const cols of set === "selected"
           ? choices
-          : set === "expanded" ? [result.names.map((_, j) => j)]
-          : [set === "acc" ? allCols : null]) {
+          : set === "expanded"
+            ? [names.concat(extra).map((_, j) => j)]
+            : set === "duration"
+              ? [result.names.map((_, j) => j)]
+              : [set === "acc" ? allCols : null]) {
           const n = cols?.length ?? 4;
           const hp = tune(
             inner.map((g) => subset(g, cols)),
@@ -210,11 +255,11 @@ function main() {
   const out = path.resolve(
     root,
     path.basename(path.dirname(root)) === "worktrees" ? "../../.." : ".",
-    "data/others/bouts",
+    "data/others/strict" + guard,
   );
   fs.mkdirSync(out, { recursive: true });
   for (const [k, v] of Object.entries({ result, predictions }))
     fs.writeFileSync(path.join(out, k + ".json"), JSON.stringify(v, null, 2));
   console.log(result.n, result.dogs, result.success);
 }
-if (import.meta.main) main();
+if (import.meta.main) for (const seconds of [0, 1, 2]) main(seconds);
