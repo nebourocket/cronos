@@ -11,7 +11,27 @@ import {
   bootstrap,
 } from "./annotation_bcd.mjs";
 const names = ["median", "p90", "jerk", "change"];
-const config = { rate: 60, coverage: 0.9, gap: 0.05 };
+const extra = ["iqr", "active", "longest", "starts"];
+// 閾値以上の連続区間を測ります。欠測を挟む上昇は開始に数えません。
+export function bouts(samples) {
+  let start, last, longest = 0, active = 0, starts = 0, seconds = 0;
+  for (const [tick, magnitude] of samples) {
+    const dt = (tick - last) / 10000;
+    const linked = dt <= config.gap;
+    if (linked) seconds += dt;
+    else start = undefined;
+    if (magnitude >= config.threshold) {
+      if (linked && start === undefined) starts++;
+      start ??= tick;
+      active++;
+      longest = Math.max(longest, (tick - start) / 10000);
+    } else start = undefined;
+    last = tick;
+  }
+  assert(seconds > 0);
+  return [active / samples.length, longest, starts * 60 / seconds];
+}
+const config = { rate: 60, coverage: 0.9, gap: 0.05, threshold: 1 };
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 function quantile(values, p) {
   const a = values.slice().sort((x, y) => x - y),
@@ -30,7 +50,7 @@ export function summarize(csv, release) {
   const halves = [[], []],
     jerk = [];
   let first, prev;
-  const ticks = [];
+  const ticks = [], samples = [];
   for (const line of lines) {
     const parts = line.split(",");
     const [tick, ...v] = cols.map((i) =>
@@ -43,6 +63,7 @@ export function summarize(csv, release) {
     ticks.push(tick);
     if (!v.every(Number.isFinite)) continue;
     halves[+(t >= release / 2)].push(Math.hypot(...v));
+    samples.push([tick, Math.hypot(...v)]);
     if (prev) {
       const dt = (tick - prev.tick) / 10000;
       assert(dt > 0);
@@ -62,6 +83,7 @@ export function summarize(csv, release) {
     0.5,
   );
   return {
+    extra: [quantile(a, 0.75) - quantile(a, 0.25), ...bouts(samples)],
     coverage,
     step,
     nominal,
@@ -91,11 +113,11 @@ function main() {
     return { ...a, reason: a.x ? "included" : "coverage" };
   });
   const keep = all.filter((r, i) => {
-    r.acc = qc[i].x;
+    r.acc = qc[i].x?.concat(qc[i].extra);
     return r.acc;
   });
   const result = {
-    names,
+    names: names.concat(extra),
     shorter: qc.filter((d) => d.x && d.observed < d.nominal).length,
     steps: [...new Set(qc.filter((d) => d.x).map((d) => d.step))],
     config,
@@ -127,13 +149,14 @@ function main() {
   )
     .filter((a) => a.length >= 2)
     .sort((a, b) => a.length - b.length);
-  for (const set of ["behavior", "acc", "selected"])
+  for (const set of ["behavior", "acc", "selected", "expanded"])
     for (const model of ["elastic_net", "ensemble"]) {
       const oof = folds(all, 5, 94).flatMap((s, i) => {
         const inner = folds(s.train, 4, 950 + i);
         let best;
         for (const cols of set === "selected"
           ? choices
+          : set === "expanded" ? [result.names.map((_, j) => j)]
           : [set === "acc" ? allCols : null]) {
           const n = cols?.length ?? 4;
           const hp = tune(
@@ -152,7 +175,7 @@ function main() {
           set,
           model,
           fold: i + 1,
-          columns: cols?.map((j) => names[j]),
+          columns: cols?.map((j) => result.names[j]),
           w,
           hp,
         });
@@ -187,7 +210,7 @@ function main() {
   const out = path.resolve(
     root,
     path.basename(path.dirname(root)) === "worktrees" ? "../../.." : ".",
-    "data/others/accstudy",
+    "data/others/bouts",
   );
   fs.mkdirSync(out, { recursive: true });
   for (const [k, v] of Object.entries({ result, predictions }))
