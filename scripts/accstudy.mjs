@@ -125,7 +125,7 @@ function quantile(values, p) {
   return a[i] + (r - i) * (a[Math.ceil(r)] - a[i]);
 }
 // SampleTimeFine の起点をフェーズ開始とします。姿勢や注釈は加速度の入力に使いません。
-export function summarize(csv, release, bands = false, lags = []) {
+export function summarize(csv, release, bands = false, lags = [], vectors = null) {
   const [meta, header, ...lines] = csv.trim().split(/\r?\n/);
   assert.equal(+meta.match(/OutputRate:\s*(\d+)/)[1], config.rate);
   const cols = ["SampleTimeFine", "FreeAcc_X", "FreeAcc_Y", "FreeAcc_Z"].map(
@@ -150,6 +150,7 @@ export function summarize(csv, release, bands = false, lags = []) {
     if (!v.every(Number.isFinite)) continue;
     halves[+(t >= release / 2)].push(Math.hypot(...v));
     samples.push([tick, Math.hypot(...v)]);
+    vectors?.push(v);
     if (prev) {
       const dt = (tick - prev.tick) / 10000;
       assert(dt > 0);
