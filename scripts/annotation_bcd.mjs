@@ -222,7 +222,7 @@ function logistic(X, Y, lambda, alpha) {
   const w = X[0].map(() => 0),
     step = 1 / ((w.length + 1) / 4 + lambda * (1 - alpha));
   let bias = 0;
-  for (let iter = 0; iter < 10000; iter++) {
+  for (let iter = 0; iter < 50000; iter++) {
     const err = X.map((x, i) => sigmoid(bias + dot(w, x)) - Y[i]);
     const db = step * mean(err);
     bias -= db;

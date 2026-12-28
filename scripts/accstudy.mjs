@@ -1,3 +1,4 @@
+import { spectrum } from "./bandacc.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -121,7 +122,7 @@ function quantile(values, p) {
   return a[i] + (r - i) * (a[Math.ceil(r)] - a[i]);
 }
 // SampleTimeFine の起点をフェーズ開始とします。姿勢や注釈は加速度の入力に使いません。
-export function summarize(csv, release) {
+export function summarize(csv, release, bands = false) {
   const [meta, header, ...lines] = csv.trim().split(/\r?\n/);
   assert.equal(+meta.match(/OutputRate:\s*(\d+)/)[1], config.rate);
   const cols = ["SampleTimeFine", "FreeAcc_X", "FreeAcc_Y", "FreeAcc_Z"].map(
@@ -168,6 +169,7 @@ export function summarize(csv, release) {
     extra: [quantile(a, 0.75) - quantile(a, 0.25), ...bouts(samples)],
     duration: durations(samples),
     temporal: temporal(samples),
+    ...(bands ? { spectrum: spectrum(samples) } : {}),
     coverage,
     step,
     nominal,
@@ -180,7 +182,7 @@ export function summarize(csv, release) {
     ],
   };
 }
-function main(guard, compare) {
+function main(guard, compare, bands) {
   const dir = process.env.CRONOS_DATA || "/mnt/c/cronos_data_edit";
   const all = extract(dir, (events) => ({
     behavior: features(events).slice(0, 4),
@@ -196,14 +198,14 @@ function main(guard, compare) {
       path.join(dir, "CRONOS_SESSION", session, phase, "movella_dot.csv"),
       "utf8",
     );
-    const a = summarize(csv, x.release - guard);
+    const a = summarize(csv, x.release - guard, bands);
     return { ...a, reason: a.x ? "included" : "coverage" };
   });
   const keep = all.filter((r, i) => {
     r.acc = qc[i].x?.concat(
       qc[i].extra,
       qc[i].duration,
-      compare ? qc[i].temporal : [],
+      bands ? qc[i].spectrum?.x : compare ? qc[i].temporal : [],
     );
     return r.acc;
   });
@@ -211,7 +213,11 @@ function main(guard, compare) {
     names: names.concat(
       extra,
       ["brief", "sustained"],
-      compare ? temporalNames : [],
+      bands
+        ? ["slow", "middle", "fast", "period"]
+        : compare
+          ? temporalNames
+          : [],
     ),
     shorter: qc.filter((d) => d.x && d.observed < d.nominal).length,
     steps: [...new Set(qc.filter((d) => d.x).map((d) => d.step))],
@@ -245,15 +251,17 @@ function main(guard, compare) {
   )
     .filter((a) => a.length >= 2)
     .sort((a, b) => a.length - b.length);
-  for (const set of compare
-    ? ["duration", "temporal", "correlation"]
-    : [
-        "behavior",
-        "acc",
-        ...(guard ? [] : ["selected"]),
-        "expanded",
-        "duration",
-      ])
+  for (const set of bands
+    ? ["duration", "bands"]
+    : compare
+      ? ["duration", "temporal", "correlation"]
+      : [
+          "behavior",
+          "acc",
+          ...(guard ? [] : ["selected"]),
+          "expanded",
+          "duration",
+        ])
     for (const model of ["elastic_net", "ensemble"]) {
       const oof = folds(all, 5, 94).flatMap((s, i) => {
         const inner = folds(s.train, 4, 950 + i);
@@ -264,7 +272,7 @@ function main(guard, compare) {
             ? [names.concat(extra).map((_, j) => j)]
             : set === "duration"
               ? [result.names.slice(0, 10).map((_, j) => j)]
-              : set === "temporal"
+              : set === "temporal" || set === "bands"
                 ? [result.names.map((_, j) => j)]
                 : set === "correlation"
                   ? [
@@ -325,7 +333,11 @@ function main(guard, compare) {
   const out = path.resolve(
     root,
     path.basename(path.dirname(root)) === "worktrees" ? "../../.." : ".",
-    (compare ? "data/others/temporal" : "data/others/strict") + guard,
+    (bands
+      ? "data/others/bandacc"
+      : compare
+        ? "data/others/temporal"
+        : "data/others/strict") + guard,
   );
   fs.mkdirSync(out, { recursive: true });
   for (const [k, v] of Object.entries({ result, predictions }))
@@ -334,4 +346,8 @@ function main(guard, compare) {
 }
 if (import.meta.main)
   for (const seconds of [0, 1, 2])
-    main(seconds, process.argv.includes("--temporal"));
+    main(
+      seconds,
+      process.argv.includes("--temporal"),
+      process.argv.includes("--bands"),
+    );
