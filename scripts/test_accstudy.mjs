@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarize } from "./accstudy.mjs";
+import { summarize, bouts } from "./accstudy.mjs";
 
 function recording(change) {
   const rows = [
@@ -22,6 +22,7 @@ test("解放時点以降を含めず前後半の差と合成加速度を計算",
     2,
   );
   assert.deepEqual(a.x, [2.5, 5, 0, 5]);
+  assert.deepEqual(a.extra.slice(0, 3), [5, 0.5, 0.9833]);
 });
 test("各半分で9割未満なら除外", () => {
   assert.equal(
@@ -55,4 +56,8 @@ test("空白をまたぐ差分を除いた場合だけ変化の中央値がゼ�
     2,
   );
   assert.equal(a.x[2], 0);
+});
+test("閾値と同値を含め、長い空白で持続を切り、再開を数えない", () => {
+  assert.deepEqual(bouts([[0, 0], [500, 1], [1000, 2], [1501, 3]]),
+    [0.75, 0.05, 600]);
 });
