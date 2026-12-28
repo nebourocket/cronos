@@ -66,7 +66,7 @@ export function features([human, food, nose, talk, show, release]) {
     frac(nose, r, r + 2000),
   ];
 }
-function extract(dir) {
+export function extract(dir, describe = features) {
   const xml = (file) =>
     execFileSync(
       "unzip",
@@ -119,7 +119,7 @@ function extract(dir) {
       phase: folder[3],
       dog,
       y: +y,
-      x: features(events),
+      x: describe(events),
     });
   }
   const expected = fs.globSync("CRONOS_SESSION/*/PHASE[23]/annotation.eaf", {
@@ -280,7 +280,7 @@ function forest(X, Y, cols, depth) {
   );
   return (x) => mean(trees.map((f) => f(x)));
 }
-function fit(train, n, { lambda, alpha, depth }) {
+export function fit(train, n, { lambda, alpha, depth }) {
   const trans = scale(train, n),
     X = train.map(trans),
     Y = train.map((d) => d.y);
@@ -451,7 +451,7 @@ function evaluate(rows) {
   );
   bootstrap(runs);
 }
-function bootstrap(runs) {
+export function bootstrap(runs, write = csv) {
   const rng = random(9494),
     dogs = [...runs[0].groups.keys()];
   for (let i = 0; i < 2000; i++) {
@@ -489,7 +489,7 @@ function bootstrap(runs) {
         else ci.push(result);
       }
     }
-  csv("ci", ci);
-  csv("differences", differences);
+  write("ci", ci);
+  write("differences", differences);
 }
 if (import.meta.main) main();
