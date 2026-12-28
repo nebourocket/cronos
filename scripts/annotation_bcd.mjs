@@ -280,7 +280,7 @@ function forest(X, Y, cols, depth) {
   );
   return (x) => mean(trees.map((f) => f(x)));
 }
-export function fit(train, n, { lambda, alpha, depth }) {
+export function fit(train, n, { lambda, alpha, depth, rfWeight = 0.5 }) {
   const trans = scale(train, n),
     X = train.map(trans),
     Y = train.map((d) => d.y);
@@ -291,7 +291,7 @@ export function fit(train, n, { lambda, alpha, depth }) {
     w,
     predict: (d) => {
       const x = trans(d);
-      return rf ? (p(x) + rf(x)) / 2 : p(x);
+      return rf ? (1 - rfWeight) * p(x) + rfWeight * rf(x) : p(x);
     },
   };
 }
@@ -365,13 +365,13 @@ export function foldMetrics(rows) {
     ap: positives ? ap / positives : null,
   };
 }
-export function tune(inner, n, model) {
+export function tune(inner, n, model, rfWeight) {
   let best = -1,
     params;
   for (const lambda of [0.01, 0.05, 0.1])
     for (const alpha of [0.25, 0.75])
       for (const depth of model === "ensemble" ? [2, 3] : [0]) {
-        const hp = { lambda, alpha, depth };
+        const hp = { lambda, alpha, depth, rfWeight };
         const val = inner.flatMap(({ train, test }, fold) => {
           const f = fit(train, n, hp);
           return test.map((d) => ({ fold, y: d.y, p: f.predict(d) }));
