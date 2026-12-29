@@ -240,7 +240,7 @@ function logistic(X, Y, lambda, alpha) {
   throw Error("Elastic Net failed to converge");
 }
 // 犬別分割後の学習試行から復元抽出し、各節点で候補列を再抽選します。
-export function forest(X, Y, cols, depth, kind = "rf", seed = 940) {
+export function forest(X, Y, cols, depth, kind = "rf", seed = 940, treesN = 100) {
   const rng = random(seed);
   function tree(ids, h) {
     const pos = sum(ids.map((i) => Y[i])),
@@ -254,7 +254,7 @@ export function forest(X, Y, cols, depth, kind = "rf", seed = 940) {
     )) {
       const order = [...ids].sort((a, b) => X[a][j] - X[b][j]);
       const cut =
-        kind === "extra"
+        kind === "extra" || kind === "balancedExtra"
           ? X[order[0]][j] + rng() * (X[order[n - 1]][j] - X[order[0]][j])
           : null;
       let a = 0;
@@ -282,13 +282,13 @@ export function forest(X, Y, cols, depth, kind = "rf", seed = 940) {
   const count = Math.min(...classes.map((c) => c.length));
   function sample() {
     if (kind === "extra") return ids;
-    if (kind === "balanced")
+    if (kind === "balanced" || kind === "balancedExtra")
       return classes.flatMap((c) =>
         Array.from({ length: count }, () => c[Math.floor(rng() * c.length)]),
       );
     return Y.map(() => Math.floor(rng() * Y.length));
   }
-  const trees = Array.from({ length: 100 }, () => tree(sample(), depth));
+  const trees = Array.from({ length: treesN }, () => tree(sample(), depth));
   return (x) => mean(trees.map((f) => f(x)));
 }
 export function fit(train, n, { lambda, alpha, depth, rfWeight = 0.5 }) {
