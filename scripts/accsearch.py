@@ -4,6 +4,7 @@
 等重みで平均したアンサンブルです。
 peek   : 外側分割の AUC を見ながら1列ずつ加えた探索。楽観的な値で、性能の推定には使いません。
 null   : 犬ごとの成否の並びを同じ試行数の犬の間で入れ替え、peek と同じ探索をした対照です。
+body   : 犬の体を基準にした4群を固定モデルに加えた値です。群は結果を見る前に決めました。
 nested : 同じ探索を学習側の犬だけで行い、選択に使っていない犬で評価した値です。
 実行: accplus.py の後に bash scripts/heavy.sh python3 -W ignore scripts/accsearch.py
 出力: data/others/accsearch/ (result.json, features.csv)
@@ -14,11 +15,13 @@ for name in ("OMP", "OPENBLAS", "MKL"):
     os.environ[f"{name}_NUM_THREADS"] = "1"
 import collections
 import csv
+import itertools
 import json
 
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
+from scipy.signal import welch
 from sklearn.ensemble import RandomForestClassifier
 
 from accplus import DATA, GUARD, RAW, fold_auc, load, prepare, ridge, rotation, segments
@@ -76,6 +79,35 @@ def motion(t, v, a, b, name):
     return {f"acc.{name}.{x}": y for x, y in f.items()}
 
 
+def axes(q):
+    """世界座標の軸を行、センサの軸を列とする回転行列です。"""
+    w, x, y, z = (q / np.linalg.norm(q, axis=1, keepdims=True)).T
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+    ]).transpose(2, 0, 1)
+
+
+def body(t, v, end):
+    R, log = axes(v[:, :4]), lambda x: np.log(x + 0.05)
+    a = np.abs(np.einsum("nji,nj->ni", R, v[:, 4:]))
+    tilt = np.degrees(np.arcsin(np.clip(R[:, 2], -1, 1)))
+    yaw = np.interp(np.arange(0, end, 0.25), t, np.unwrap(np.arctan2(R[:, 1, 0], R[:, 0, 0])))
+    turn = np.degrees(np.diff(yaw))
+    q = v[:, :4] / np.linalg.norm(v[:, :4], axis=1, keepdims=True)
+    w = 2 * np.arccos(np.clip(np.abs((q[1:] * q[:-1]).sum(1)), 0, 1)) * 60
+    freq, p = welch(w - w.mean(), 60, nperseg=min(240, len(w)))
+    total = p[(freq >= 0.5) & (freq < 15)].sum()
+    return {
+        "body": [*log(np.median(a, 0)), *log(np.quantile(a, 0.9, axis=0))],
+        "posture": [*np.median(tilt, 0), *np.median(tilt[t >= end - 5], 0), *tilt.std(0)],
+        "heading": [log(np.median(np.abs(turn)) * 4), (np.abs(turn) * 4 >= 30).mean(), abs(yaw[-1] - yaw[0]),
+                    np.abs(turn).sum() / end, abs(turn.sum()) / (np.abs(turn).sum() + 1)],
+        "rhythm": [p[(freq >= a) & (freq < b)].sum() / total for a, b in ((2, 3.5), (3.5, 6), (6, 10))],
+    }
+
+
 def trial(row, release):
     end, folder = release - GUARD, RAW / "CRONOS_SESSION" / row["session"] / row["phase"]
     t, v = load(folder / "movella_dot.csv", end)
@@ -92,7 +124,7 @@ def trial(row, release):
         q = np.array([any(a <= x < b for a, b in ev.get(k, [])) for x in at])
         f[f"both.motion_during_{k}"] = g[q].mean() if q.sum() > 3 else np.nan
     speed = row["pose"][-1]
-    return f, row["base"] + segments(t, m, end) + [np.nan if speed is None else speed]
+    return f, row["base"] + segments(t, m, end) + [np.nan if speed is None else speed], body(t, v, end)
 
 
 def forest(X, y, tr, te):
@@ -147,6 +179,12 @@ def nested(X, y, s):
     return both(X[:, c], y, s["train"], s["test"]), y[s["test"]], inner
 
 
+def choose(sets, y, s):
+    inner = [fold_auc([(ridge(X, y, q["train"], q["test"]), y[q["test"]]) for q in s["inner"]]) for X in sets]
+    k = int(np.argmax(inner))
+    return both(sets[k], y, s["train"], s["test"]), y[s["test"]], inner[k]
+
+
 def curve(X, y, dog, r, n, seed):
     rng, parts = np.random.default_rng(seed), []
     for s in r:
@@ -175,6 +213,9 @@ def write_tex(out):
         "\\begin{tabular}{@{}lcc@{}}\n\\toprule\n条件 & 回帰 & アンサンブル \\\\\n\\midrule\n"
         + row("固定モデルの入力", "fixed") + row("行動ラベルの全特徴量", "annotation")
         + row("加速度と体幹速度の全特徴量", "motion") + row("全特徴量", "everything") + "\\midrule\n"
+        + row("固定モデル＋体の軸ごとの加速度", "add_body") + row("固定モデル＋胴体の傾き", "add_posture")
+        + row("固定モデル＋向きの変化", "add_heading") + row("固定モデル＋回転の周期", "add_rhythm") + "\\midrule\n"
+        + row("学習犬だけで選択（上の4群の組）", "nested_body")
         + row("学習犬だけで選択（加速度と体幹速度）", "nested_motion") + row("学習犬だけで選択（全特徴量）", "nested_all") + "\\midrule\n"
         + row("評価結果を見て選択（参考）", "peek") + "\\bottomrule\n\\end{tabular}\n"
     )
@@ -194,10 +235,10 @@ def main():
     use = np.array([i for i, r in enumerate(rows) if r.get("base")])
     assert len(use) == 116
     F = Parallel(-1)(delayed(trial)(rows[i], release[i]["r"]) for i in use)
-    D = pd.DataFrame([f for f, _ in F], index=use).reindex(range(len(rows)))
+    D = pd.DataFrame([f for f, *_ in F], index=use).reindex(range(len(rows)))
     D = D.loc[:, (D.loc[use].notna().mean() > 0.6) & (D.loc[use].std() > 1e-6)]
     fixed = np.full((len(rows), 16), np.nan)
-    fixed[use] = [x for _, x in F]
+    fixed[use] = [x for _, x, _ in F]
     D.insert(0, "y", y)
     D.insert(0, "dog", dog)
     D.loc[use].to_csv(OUT / "features.csv", index=False)
@@ -213,6 +254,12 @@ def main():
     for k, X in sets.items():
         a = np.array(Parallel(-1)(delayed(mean_auc)(X, y, [r]) for r in later))[:, :, 0]
         out[k] = {"logistic": a[:, 0].mean(), "ensemble": a[:, 1].mean()}
+    groups = {k: np.full((len(rows), len(F[0][2][k])), np.nan) for k in F[0][2]}
+    for k, X in groups.items():
+        X[use] = [b[k] for *_, b in F]
+        a = np.array(Parallel(-1)(delayed(mean_auc)(np.c_[fixed, X], y, [r]) for r in later))[:, :, 0]
+        out[f"add_{k}"] = {"logistic": a[:, 0].mean(), "ensemble": a[:, 1].mean()}
+    combos = [np.hstack([fixed, *c]) for n in range(5) for c in itertools.combinations(groups.values(), n)]
     picked, best = search(Z, y, first)
     rng = np.random.default_rng(0)
     null = np.array([v for _, v in Parallel(-1)(delayed(search)(Z, shuffle(y, dog, use, rng), first) for _ in range(NULLS))])
@@ -220,8 +267,8 @@ def main():
     out["peek"] = {"search": best, "features": [names[j] for j in picked], "logistic": again[0], "ensemble": again[1]}
     out["null"] = {"n": NULLS, "mean": null.mean(), "lo": np.quantile(null, 0.025), "hi": np.quantile(null, 0.975), "max": null.max(),
                    "over_80": (null >= 0.8).mean(), "p": (1 + (null >= best).sum()) / (1 + NULLS)}
-    for k, X in {"nested_all": Z, "nested_motion": Z[:, acc]}.items():
-        q = Parallel(-1)(delayed(nested)(X, y, s) for r in later for s in r)
+    for k, run, X in (("nested_all", nested, Z), ("nested_motion", nested, Z[:, acc]), ("nested_body", choose, combos)):
+        q = Parallel(-1)(delayed(run)(X, y, s) for r in later for s in r)
         a = [[fold_auc([(p[m], t) for p, t, _ in q[i : i + 5]]) for i in range(0, len(q), 5)] for m in (0, 1)]
         out[k] = {"logistic": np.mean(a[0]), "ensemble": np.mean(a[1]), "inner": np.mean([i for *_, i in q])}
     c = Parallel(-1)(delayed(curve)(fixed, y, dog, r, n, 100 * i + j) for n in SIZES for i, r in enumerate(later) for j in range(10))

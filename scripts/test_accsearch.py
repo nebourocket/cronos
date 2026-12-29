@@ -1,7 +1,7 @@
 """python3 -m pytest scripts/test_accsearch.py"""
 import numpy as np
 
-from accsearch import annotation, search, shuffle
+from accsearch import annotation, axes, search, shuffle
 
 
 def test_annotation_ignores_events_after_end():
@@ -10,6 +10,13 @@ def test_annotation_ignores_events_after_end():
     assert abs(f["ann.gaze.fraction"] - 0.5) < 0.01 and f["ann.nose.fraction"] == 0
     np.testing.assert_equal(annotation({**ev, "talk": [(10.0, 11.0)]}, 10.0), f)
     assert annotation({"gaze_person": [(8.0, 30.0)]}, 10.0)["ann.gaze_person.since"] == 0
+
+
+def test_axes_rotates_sensor_to_world():
+    half = np.sqrt(0.5)
+    R = axes(np.array([[1.0, 0, 0, 0], [half, 0, 0, half]]))
+    np.testing.assert_allclose(R[0], np.eye(3), atol=1e-12)
+    np.testing.assert_allclose(R[1] @ [1, 0, 0], [0, 1, 0], atol=1e-12)
 
 
 def test_shuffle_keeps_each_dogs_pattern():
