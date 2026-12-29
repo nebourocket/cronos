@@ -203,7 +203,7 @@ function quantile(a, p) {
     l = Math.floor(i);
   return a[l] + (a[Math.ceil(i)] - a[l]) * (i - l);
 }
-function scale(train, n) {
+export function scale(train, n) {
   const params = Array.from({ length: n }, (_, i) => {
     const col = train.map((d) => d.x[i]);
     const obs = col.filter((v) => v !== null).sort((a, b) => a - b);
@@ -240,8 +240,8 @@ function logistic(X, Y, lambda, alpha) {
   throw Error("Elastic Net failed to converge");
 }
 // 犬別分割後の学習試行から復元抽出し、各節点で候補列を再抽選します。
-function forest(X, Y, cols, depth) {
-  const rng = random(940);
+export function forest(X, Y, cols, depth, kind = "rf", seed = 940) {
+  const rng = random(seed);
   function tree(ids, h) {
     const pos = sum(ids.map((i) => Y[i])),
       n = ids.length;
@@ -253,16 +253,21 @@ function forest(X, Y, cols, depth) {
       Math.floor(Math.sqrt(cols.length)),
     )) {
       const order = [...ids].sort((a, b) => X[a][j] - X[b][j]);
+      const cut =
+        kind === "extra"
+          ? X[order[0]][j] + rng() * (X[order[n - 1]][j] - X[order[0]][j])
+          : null;
       let a = 0;
       for (let k = 1; k < n; k++) {
         a += Y[order[k - 1]];
         const l = X[order[k - 1]][j],
           r = X[order[k]][j];
         if (k < 3 || n - k < 3 || l === r) continue;
+        if (cut !== null && !(l <= cut && cut < r)) continue;
         const score = (a * a) / k + (pos - a) ** 2 / (n - k);
         if (score !== null && score > best) {
           best = score;
-          split = { j, t: (l + r) / 2, order, k };
+          split = { j, t: cut ?? (l + r) / 2, order, k };
         }
       }
     }
@@ -272,12 +277,18 @@ function forest(X, Y, cols, depth) {
       right = tree(order.slice(k), h - 1);
     return (x) => (x[j] <= t ? left(x) : right(x));
   }
-  const trees = Array.from({ length: 100 }, () =>
-    tree(
-      Y.map(() => Math.floor(rng() * Y.length)),
-      depth,
-    ),
-  );
+  const ids = Y.map((_, i) => i);
+  const classes = [0, 1].map((y) => ids.filter((i) => Y[i] === y));
+  const count = Math.min(...classes.map((c) => c.length));
+  function sample() {
+    if (kind === "extra") return ids;
+    if (kind === "balanced")
+      return classes.flatMap((c) =>
+        Array.from({ length: count }, () => c[Math.floor(rng() * c.length)]),
+      );
+    return Y.map(() => Math.floor(rng() * Y.length));
+  }
+  const trees = Array.from({ length: 100 }, () => tree(sample(), depth));
   return (x) => mean(trees.map((f) => f(x)));
 }
 export function fit(train, n, { lambda, alpha, depth, rfWeight = 0.5 }) {
