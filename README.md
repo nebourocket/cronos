@@ -18,6 +18,7 @@
 | `state_sequence_rules.py` | interaction の K-Means の状態の列 (`interaction_frames/*.parquet` の `km_*`) から「A の後に B」の決まりを探す (同じモダリティの並び・人と犬のあいだのきっかけ → 反応・決まりの強さの成否の比較) → `state_rules.xlsx` (2026-10-22) |
 | `raw_feature_*.py` | 姿勢推定モデル (FMPose3D / RTMW3D / ViTPose) からの生特徴量 |
 | `feature_model.py` | 特徴量抽出器のモデル定義 (モデル名の単一ソース) |
+| `annot_mwu*.py` | annotation.csv から特徴量を大量に作り、Mann-Whitney の U 検定と判別を行う探索。`_ml` は p<0.05 の特徴量で判別 (選択は学習試行のみ。全試行で選ぶ値は答えが漏れる参考値)、`_tune` は特徴量数とハイパーパラメータの探索。出力は `data/others/annot_mwu/` |
 | `train_pre_release_annotation_logistic.py` | 人間のデモンストレーション区間（Phase 開始〜FOOD_SEARCH_INITIATION 開始）の7統計量を使うロジスティック回帰。Phase 2・3 を犬単位で分割し、テスト犬を封印して学習・検証だけを行う。既存の Test 犬を維持した別分割（例: 17/5/3）も作成できる。設定と実行方法はスクリプト先頭を参照 |
 | `evaluate_pre_release_learning_curve.py` | Logistic Regression・PCA+Logistic Regression・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLP・LightGBM・XGBoostのMacro F1と，成否ラベルを使わない独立K-meansのSilhouetteを，固定Train犬だけの5-fold Group CVで学習犬数別に評価する。固定Validation/Testは曲線に使わず，結果をJSONに保存する。実行例はスクリプト先頭を参照 |
 | `train_annotation_demo_cooccurrence_logistic.py` | 人間のデモ区間の基礎・同時発生特徴量で8分類器（Logistic Regression・PCA+LR・Linear SVM・RBF-SVM・KNN・Random Forest・Extra Trees・MLP・LightGBM・XGBoost）と独立K-meansを比較（base-only / base+co-occurrence）。犬単位17/5/3、Testは未使用。全手法・両特徴量セットのTrain-only Group CV学習曲線、固定設定、Train fit stateをJSONに出力。K-meansはSilhouette・クラスタ指標のみで、Macro F1を出さない。詳細はスクリプト先頭を参照 |
