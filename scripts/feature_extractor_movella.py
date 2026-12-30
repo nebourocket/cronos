@@ -90,16 +90,8 @@ CRONOS_SESSION/{Sxxx}/{PHASE1|PHASE2|PHASE3}/movella_dot.csv
 
 重要な設計
 ------------------------------------------------------------
-Movella DOT公式マニュアルでは、
-
-    SampleTimeFine:
-        1 MHz clock
-        1 tick = 1 microsecond
-
-とされる。
-
-一方で、実データでは SampleTimeFine の差分が
-公式60 Hzの16,667 tickと一致しないケースがあるため、
+このデータの SampleTimeFine は 60 Hz で約 167 目盛りずつ増える (1 目盛り = 100 µs)。
+メタデータと合わない記録に備えて、
 
     1. SampleTimeFineからの実測rate
     2. MetaのOutputRate
@@ -150,9 +142,8 @@ PHASES = [
 # SampleTimeFine
 # ------------------------------------------------------------
 
-# Movella DOT official specification:
-# 1 MHz clock = 1 microsecond / tick.
-SAMPLE_TIME_FINE_TICK_SEC = 1.0e-6
+# このデータでは 60 Hz で約 167 目盛りずつ増えるので、1 目盛りは 100 µs です。
+SAMPLE_TIME_FINE_TICK_SEC = 1.0e-4
 
 # Timestamp-derived rate and metadata OutputRate are considered
 # consistent if the relative difference is within this tolerance.
