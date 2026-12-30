@@ -424,14 +424,14 @@ def foldMetrics(rows):
     return {**pooled, "roc_auc": auc / pairs if pairs else None, "ap": ap / positives if positives else None}
 
 
-def tune(inner, n, model, rfWeight=UNDEFINED):
+def tune(inner, n, model, rfWeight=UNDEFINED, balanced=False):
     best = -1
     params = None
     for lam in (0.01, 0.05, 0.1):
         for alpha in (0.25, 0.75):
             for depth in (2, 3) if model == "ensemble" else (0,):
                 # rfWeight を渡さないときは undefined (JSON・CSV では値なし) のまま持ちます。
-                hp = {"lambda": lam, "alpha": alpha, "depth": depth, "rfWeight": rfWeight, "balanced": True}
+                hp = {"lambda": lam, "alpha": alpha, "depth": depth, "rfWeight": rfWeight, **({"balanced": True} if balanced else {})}
                 val = []
                 for fold, g in enumerate(inner):
                     f = fit(g["train"], n, hp)
@@ -509,7 +509,6 @@ def vote_fit(train, inner):
 
 
 def evaluate(rows):
-    outer = folds(rows, 5, 94)
     predictions = []
     scores = []
     stability = []
@@ -520,6 +519,9 @@ def evaluate(rows):
     used = names[:drop] + names[drop + 1 :]
     rows = [{**d, "x": d["x"][:drop] + d["x"][drop + 1 :]} for d in rows]
     assert all(v is not None for d in rows for v in d["x"])
+    # fold は latency を外した後の行で作ります (前に作ると latency が入力に残ります)。
+    outer = folds(rows, 5, 94)
+    assert all(len(d["x"]) == len(used) for g in outer for d in g["train"] + g["test"])
     for set_, n in {"B": 4, "C": 6, "D": 8}.items():
         for model in ("elastic_net", "ensemble"):
             base = {"condition": "nested", "set": set_, "model": model}
@@ -533,7 +535,7 @@ def evaluate(rows):
                                      [{k: [{**d, "x": d["x"][:n]} for d in v] for k, v in g2.items()} for g2 in inner])
                     test = [{**d, "x": d["x"][:n]} for d in test]
                 else:
-                    hp = tune(inner, n, model)
+                    hp = tune(inner, n, model, balanced=True)
                     f = fit(train, n, hp)
                     weights.append(f.w)
                     val = []
@@ -541,7 +543,7 @@ def evaluate(rows):
                         f2 = fit(g2["train"], n, hp)
                         val += [{"y": d["y"], "p": f2.predict(d)} for d in g2["test"]]
                     hp = {**hp, "threshold": best_threshold(val)}
-                fits.append({"set": set_, "model": model, "fold": i + 1, **{k: v for k, v in hp.items() if v is not UNDEFINED},
+                fits.append({"set": set_, "model": model, "fold": i + 1, **{k: v for k, v in hp.items() if v is not UNDEFINED and k != "balanced"},
                              **dict(zip(used, f.w or []))})
                 key = {**base, "fold": i + 1, "split": "test"}
                 result = []
