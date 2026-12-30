@@ -10,6 +10,8 @@ RFは非ゼロ係数の列だけを使い、全列がゼロなら各木は根の
 
 import glob
 import math
+
+import numpy as np
 import os
 import re
 import subprocess
@@ -226,10 +228,12 @@ def dot(a, b):
 
 
 # 平均負対数尤度に L1 と L2 を加え、近接勾配法で最小化します。
-def logistic(X, Y, lam, alpha):
+def logistic(X, Y, lam, alpha, balanced=False):
     p = len(X[0])
     w = [0] * p
-    step = 1 / ((p + 1) / 4 + lam * (1 - alpha))
+    # balanced: 少ない成功の見逃しに、件数の逆比の重いペナルティをかけます。
+    weight = [len(Y) / (2 * (sum(Y) if y else len(Y) - sum(Y))) if balanced else 1 for y in Y]
+    step = 1 / (max(weight) * (p + 1) / 4 + lam * (1 - alpha))
     bias = 0
     n = len(X)
     ridge = lam * (1 - alpha)
@@ -241,7 +245,7 @@ def logistic(X, Y, lam, alpha):
             z = 0
             for j in range(p):
                 z = z + w[j] * x[j]
-            err.append(1 / (1 + exp(-(bias + z))) - Y[i])
+            err.append(weight[i] * (1 / (1 + exp(-(bias + z))) - Y[i]))
         db = step * mean(err)
         bias -= db
         delta = abs(db)
@@ -328,7 +332,7 @@ def fit(train, n, hp):
     trans = scale(train, n)
     X = [trans(d) for d in train]
     Y = [d["y"] for d in train]
-    w, p = logistic(X, Y, lam, alpha)
+    w, p = logistic(X, Y, lam, alpha, hp.get("balanced", False))
     cols = [i for i, v in enumerate(w) if v]
     rf = forest(X, Y, cols, depth) if depth else None
 
@@ -347,7 +351,7 @@ def metrics(rows):
     tp = fp = tn = fn = 0
     for r in rows:
         y, p = r["y"], r["p"]
-        if p >= 0.5:
+        if p >= r.get("thr", 0.5):
             if y:
                 tp += 1
             else:
@@ -420,14 +424,14 @@ def foldMetrics(rows):
     return {**pooled, "roc_auc": auc / pairs if pairs else None, "ap": ap / positives if positives else None}
 
 
-def tune(inner, n, model, rfWeight=UNDEFINED):
+def tune(inner, n, model, rfWeight=UNDEFINED, balanced=False):
     best = -1
     params = None
     for lam in (0.01, 0.05, 0.1):
         for alpha in (0.25, 0.75):
             for depth in (2, 3) if model == "ensemble" else (0,):
                 # rfWeight を渡さないときは undefined (JSON・CSV では値なし) のまま持ちます。
-                hp = {"lambda": lam, "alpha": alpha, "depth": depth, "rfWeight": rfWeight}
+                hp = {"lambda": lam, "alpha": alpha, "depth": depth, "rfWeight": rfWeight, **({"balanced": True} if balanced else {})}
                 val = []
                 for fold, g in enumerate(inner):
                     f = fit(g["train"], n, hp)
@@ -440,8 +444,71 @@ def tune(inner, n, model, rfWeight=UNDEFINED):
     return params
 
 
+def vote_grids():
+    """ensemble (soft voting) を構成する 4 手法と、inner fold で選ぶ設定です。"""
+    from lightgbm import LGBMClassifier
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.svm import SVC
+
+    trees = [(d, t) for d in (2, 3) for t in (50, 100, 200, 400)]
+    return {
+        "logistic": [({"C": c}, lambda c=c: LogisticRegression(C=c, max_iter=5000, class_weight="balanced")) for c in (0.01, 0.1, 1.0)],
+        "svm": [({"C": c}, lambda c=c: SVC(C=c, gamma="scale", class_weight="balanced")) for c in (0.1, 1.0, 10.0)],
+        "forest": [({"depth": d, "trees": t}, lambda d=d, t=t: RandomForestClassifier(t, max_depth=d, min_samples_leaf=3, class_weight="balanced", random_state=0))
+                   for d, t in trees],
+        "lightgbm": [({"depth": d, "trees": t}, lambda d=d, t=t: LGBMClassifier(
+            n_estimators=t, learning_rate=0.03, max_depth=d, num_leaves=2**d, min_child_samples=10, class_weight="balanced", random_state=0, verbose=-1))
+                     for d, t in trees],
+    }
+
+
+def success_probability(m, x):
+    """成功確率です。SVM は Platt 補正をすると重みの効果が消えるため、決定値をそのままシグモイドに通します。"""
+    if hasattr(m, "predict_proba"):
+        return m.predict_proba(x)[:, 1]
+    return 1 / (1 + np.exp(-m.decision_function(x)))
+
+
+def best_threshold(val):
+    """inner fold の予測で Macro F1 が最大の閾値を選びます。同点なら 0.5 に近い方です。"""
+    ps = sorted({r["p"] for r in val})
+    candidates = [0.5] + [(a + b) / 2 for a, b in zip(ps, ps[1:])]
+    return max(candidates, key=lambda t: (metrics([{**r, "thr": t} for r in val])["macro_f1"], -abs(t - 0.5)))
+
+
+def vote_fit(train, inner):
+    """手法ごとに inner fold の ROC AUC が最大の設定を選び、成功確率を等重みで平均します。"""
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    def model(make, rows):
+        return make_pipeline(StandardScaler(), make()).fit([d["x"] for d in rows], [d["y"] for d in rows])
+
+    members, chosen, vals = [], {}, []
+    for name, grid in vote_grids().items():
+        best = -1
+        for params, make in grid:
+            val = []
+            for fold, g in enumerate(inner):
+                p = success_probability(model(make, g["train"]), [d["x"] for d in g["test"]])
+                val += [{"fold": fold, "y": d["y"], "p": float(v)} for d, v in zip(g["test"], p)]
+            score = foldMetrics(val)["roc_auc"]
+            if score > best:
+                best, choice, picked, best_val = score, make, params, val
+        members.append(model(choice, train))
+        vals.append(best_val)
+        chosen.update({f"{name}_{k}": v for k, v in picked.items()})
+
+    def predict(d, *_):
+        return float(mean([float(success_probability(m, [d["x"]])[0]) for m in members]))
+
+    # 閾値は、選んだ設定の inner fold 予測を 4 手法で平均した値から決めます。
+    chosen["threshold"] = best_threshold([{"y": rows[0]["y"], "p": float(mean([r["p"] for r in rows]))} for rows in zip(*vals)])
+    return Fit(None, predict), chosen
+
+
 def evaluate(rows):
-    outer = folds(rows, 5, 94)
     predictions = []
     scores = []
     stability = []
@@ -452,6 +519,9 @@ def evaluate(rows):
     used = names[:drop] + names[drop + 1 :]
     rows = [{**d, "x": d["x"][:drop] + d["x"][drop + 1 :]} for d in rows]
     assert all(v is not None for d in rows for v in d["x"])
+    # fold は latency を外した後の行で作ります (前に作ると latency が入力に残ります)。
+    outer = folds(rows, 5, 94)
+    assert all(len(d["x"]) == len(used) for g in outer for d in g["train"] + g["test"])
     for set_, n in {"B": 4, "C": 6, "D": 8}.items():
         for model in ("elastic_net", "ensemble"):
             base = {"condition": "nested", "set": set_, "model": model}
@@ -459,16 +529,28 @@ def evaluate(rows):
             oof = []
             for i, g in enumerate(outer):
                 train, test = g["train"], g["test"]
-                hp = tune(folds(train, 4, 950 + i), n, model)
-                f = fit(train, n, hp)
-                weights.append(f.w)
-                fits.append({"set": set_, "model": model, "fold": i + 1, **{k: v for k, v in hp.items() if v is not UNDEFINED}, **dict(zip(used, f.w))})
+                inner = folds(train, 4, 950 + i)
+                if model == "ensemble":
+                    f, hp = vote_fit([{**d, "x": d["x"][:n]} for d in train],
+                                     [{k: [{**d, "x": d["x"][:n]} for d in v] for k, v in g2.items()} for g2 in inner])
+                    test = [{**d, "x": d["x"][:n]} for d in test]
+                else:
+                    hp = tune(inner, n, model, balanced=True)
+                    f = fit(train, n, hp)
+                    weights.append(f.w)
+                    val = []
+                    for g2 in inner:
+                        f2 = fit(g2["train"], n, hp)
+                        val += [{"y": d["y"], "p": f2.predict(d)} for d in g2["test"]]
+                    hp = {**hp, "threshold": best_threshold(val)}
+                fits.append({"set": set_, "model": model, "fold": i + 1, **{k: v for k, v in hp.items() if v is not UNDEFINED and k != "balanced"},
+                             **dict(zip(used, f.w or []))})
                 key = {**base, "fold": i + 1, "split": "test"}
                 result = []
                 for t in test:
                     d = {k: v for k, v in t.items() if k != "x"}
                     p = f.predict({**d, "x": t["x"]})
-                    result.append({**key, **d, "p": p, "pred": int(p >= 0.5)})
+                    result.append({**key, **d, "p": p, "thr": hp["threshold"], "pred": int(p >= hp["threshold"])})
                 scores.append({**key, **metrics(result)})
                 oof += result
             pooled = foldMetrics(oof)
@@ -483,7 +565,7 @@ def evaluate(rows):
                     "samples": [],
                 }
             )
-            for j in range(n):
+            for j in range(n if weights else 0):
                 a = [w[j] for w in weights]
                 stability.append(
                     {
@@ -500,7 +582,8 @@ def evaluate(rows):
     csv("predictions", predictions)
     csv("metrics", scores)
     csv("stability", stability)
-    csv("fits", [{**{k: None for k in used}, **d} for d in fits])
+    keys = list(dict.fromkeys(k for d in fits for k in d))
+    csv("fits", [{**{k: None for k in keys}, **d} for d in fits])
     bootstrap(runs)
 
 
