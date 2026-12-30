@@ -447,7 +447,12 @@ def evaluate(rows):
     stability = []
     fits = []
     runs = []
-    for set_, n in {"B": 4, "C": 7, "D": 9}.items():
+    # 注視潜時は「餌を見せる」区間のない試行で欠測になるため、主解析では使いません。欠測がないので補完もしません。
+    drop = names.index("latency")
+    used = names[:drop] + names[drop + 1 :]
+    rows = [{**d, "x": d["x"][:drop] + d["x"][drop + 1 :]} for d in rows]
+    assert all(v is not None for d in rows for v in d["x"])
+    for set_, n in {"B": 4, "C": 6, "D": 8}.items():
         for model in ("elastic_net", "ensemble"):
             base = {"condition": "nested", "set": set_, "model": model}
             weights = []
@@ -457,7 +462,7 @@ def evaluate(rows):
                 hp = tune(folds(train, 4, 950 + i), n, model)
                 f = fit(train, n, hp)
                 weights.append(f.w)
-                fits.append({"set": set_, "model": model, "fold": i + 1, **hp, **dict(zip(names, f.w))})
+                fits.append({"set": set_, "model": model, "fold": i + 1, **{k: v for k, v in hp.items() if v is not UNDEFINED}, **dict(zip(used, f.w))})
                 key = {**base, "fold": i + 1, "split": "test"}
                 result = []
                 for t in test:
@@ -484,7 +489,7 @@ def evaluate(rows):
                     {
                         "set": set_,
                         "model": model,
-                        "feature": names[j],
+                        "feature": used[j],
                         "selection_frequency": len([v for v in a if v]) / len(a),
                         "coef_mean": mean(a),
                         "coef_sd": sd(a),
@@ -495,7 +500,7 @@ def evaluate(rows):
     csv("predictions", predictions)
     csv("metrics", scores)
     csv("stability", stability)
-    csv("fits", [{**{k: None for k in names}, **d} for d in fits])
+    csv("fits", [{**{k: None for k in used}, **d} for d in fits])
     bootstrap(runs)
 
 
