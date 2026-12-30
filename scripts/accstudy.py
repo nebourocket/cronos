@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-from annotation_bcd import bootstrap, extract, features, fit, foldMetrics, folds, group_by, tune
+from annotation_bcd import bootstrap, extract, features, foldMetrics, folds, group_by, train_model
 from bandacc import spectrum
 from jscompat import UNDEFINED, div, hypot, js_max, js_min, js_number, stringify
 
@@ -296,15 +296,14 @@ def main(guard, compare, bands):
                     candidates = [allCols if set_ == "acc" else None]
                 for cols in candidates:
                     n = len(cols) if cols is not None else 4
-                    hp = tune([subset(g, cols) for g in inner], n, model)
+                    f, hp = train_model(subset(s, cols)["train"], [subset(g, cols) for g in inner], n, model)
                     if not best or hp["inner_auc"] > best[2]["inner_auc"]:
-                        best = (cols, n, hp)
-                cols, n, hp = best
+                        best = (cols, n, hp, f)
+                cols, n, hp, f = best
                 sub = subset(s, cols)
                 train, test = sub["train"], sub["test"]
                 for g in [s, *inner]:
                     assert all(all(d["dog"] != r["dog"] for d in g["train"]) for r in g["test"])
-                f = fit(train, n, hp)
                 result["fits"].append(
                     {
                         "set": set_,
@@ -322,6 +321,7 @@ def main(guard, compare, bands):
                         "dog": r["dog"],
                         "y": r["y"],
                         "p": f.predict(r),
+                        "thr": hp["threshold"],
                         "fold": i + 1,
                         "set": set_,
                         "model": model,
