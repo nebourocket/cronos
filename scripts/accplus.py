@@ -194,7 +194,7 @@ def repeat(splits, sets, X, y, dog):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["node", HERE / "accplus_inputs.mjs", DATA, OUT / "inputs.json"], check=True)
+    subprocess.run([sys.executable, HERE / "accplus_inputs.py", DATA, OUT / "inputs.json"], check=True)
     rows = json.loads((DATA / "motion3/rows.json").read_text())
     release = json.loads((DATA / "orient/inputs.json").read_text())
     extra = json.loads((OUT / "inputs.json").read_text())
