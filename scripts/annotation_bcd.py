@@ -457,7 +457,7 @@ def vote_grids():
         "svm": [({"C": c}, lambda c=c: SVC(C=c, gamma="scale", class_weight="balanced")) for c in (0.1, 1.0, 10.0)],
         "forest": [({"depth": d, "trees": t}, lambda d=d, t=t: RandomForestClassifier(t, max_depth=d, min_samples_leaf=3, class_weight="balanced", random_state=0))
                    for d, t in trees],
-        "lightgbm": [({"depth": d, "trees": t}, lambda d=d, t=t: LGBMClassifier(
+        "lightgbm": [({"depth": d, "trees": t}, lambda d=d, t=t: LGBMClassifier(n_jobs=1,
             n_estimators=t, learning_rate=0.03, max_depth=d, num_leaves=2**d, min_child_samples=10, class_weight="balanced", random_state=0, verbose=-1))
                      for d, t in trees],
     }
@@ -505,7 +505,21 @@ def vote_fit(train, inner):
 
     # 閾値は、選んだ設定の inner fold 予測を 4 手法で平均した値から決めます。
     chosen["threshold"] = best_threshold([{"y": rows[0]["y"], "p": float(mean([r["p"] for r in rows]))} for rows in zip(*vals)])
+    mixed = [{"fold": rows[0]["fold"], "y": rows[0]["y"], "p": float(mean([r["p"] for r in rows]))} for rows in zip(*vals)]
+    chosen["inner_auc"] = foldMetrics(mixed)["roc_auc"]
     return Fit(None, predict), chosen
+
+
+def train_model(train, inner, n, model):
+    """主解析の学習手順です。class weight を付け、閾値は inner fold の Macro F1 で選びます。"""
+    if model == "ensemble":
+        return vote_fit(train, inner)
+    hp = tune(inner, n, model, balanced=True)
+    val = []
+    for g in inner:
+        f = fit(g["train"], n, hp)
+        val += [{"y": d["y"], "p": f.predict(d)} for d in g["test"]]
+    return fit(train, n, hp), {**hp, "threshold": best_threshold(val)}
 
 
 def evaluate(rows):
@@ -530,19 +544,11 @@ def evaluate(rows):
             for i, g in enumerate(outer):
                 train, test = g["train"], g["test"]
                 inner = folds(train, 4, 950 + i)
-                if model == "ensemble":
-                    f, hp = vote_fit([{**d, "x": d["x"][:n]} for d in train],
-                                     [{k: [{**d, "x": d["x"][:n]} for d in v] for k, v in g2.items()} for g2 in inner])
-                    test = [{**d, "x": d["x"][:n]} for d in test]
-                else:
-                    hp = tune(inner, n, model, balanced=True)
-                    f = fit(train, n, hp)
+                f, hp = train_model([{**d, "x": d["x"][:n]} for d in train],
+                                    [{k: [{**d, "x": d["x"][:n]} for d in v] for k, v in g2.items()} for g2 in inner], n, model)
+                test = [{**d, "x": d["x"][:n]} for d in test]
+                if f.w:
                     weights.append(f.w)
-                    val = []
-                    for g2 in inner:
-                        f2 = fit(g2["train"], n, hp)
-                        val += [{"y": d["y"], "p": f2.predict(d)} for d in g2["test"]]
-                    hp = {**hp, "threshold": best_threshold(val)}
                 fits.append({"set": set_, "model": model, "fold": i + 1, **{k: v for k, v in hp.items() if v is not UNDEFINED and k != "balanced"},
                              **dict(zip(used, f.w or []))})
                 key = {**base, "fold": i + 1, "split": "test"}
